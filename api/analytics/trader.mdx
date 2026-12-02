@@ -53,7 +53,27 @@ GET https://partner-api.bravadotrade.com/trader-analytics/traders/{address}
 </ResponseField>
 
 <ResponseField name="active_positions" type="integer or null" required>
-  Count of open positions worth at least $1, or whose value is unknown. This is a **snapshot** from the open-state rollup, refreshed about every 25 minutes. A live [`GET /positions?wallet=...&status=open`](/api/analytics/positions) read re-marks every position per request, so the two can differ by trades and price moves since the snapshot. `null` when the wallet's on-chain balances have not been indexed (`open_value_source` is `unknown_book_unseeded`) or its book is quarantined.
+  Count of open positions priced at $1 or more (the `active` bucket of `position_buckets`). Positions with no defensible mark are not in it; they are counted in `unpriced_positions`. This is a **snapshot** from the open-state rollup (`position_buckets.as_of`), refreshed about every 25 minutes. A live [`GET /positions?wallet=...&status=open`](/api/analytics/positions) read re-marks every position per request, so the two can differ by trades and price moves since the snapshot. `null` when the wallet's on-chain balances have not been indexed (`open_value_source` is `unknown_book_unseeded`) or its book is quarantined.
+</ResponseField>
+
+<ResponseField name="unpriced_positions" type="integer">
+  Open positions with no defensible mark (the `unpriced` bucket), from the same rollup snapshot as `active_positions`. Polymarket only; omitted when `active_positions` is `null`.
+</ResponseField>
+
+<ResponseField name="position_buckets" type="object">
+  The one definition of a held position (`four_bucket_v1`), the same object on this page and on the positions routes. Every token the wallet holds is in exactly one bucket, tested in this order: `unpriced` (no defensible mark), `active` (priced, worth at least $1), `resolved_unredeemed` (priced, under $1, its market resolved) or `dust` (priced, under $1, not resolved). `active + dust + resolved_unredeemed + unpriced = held`.
+  <Expandable title="properties">
+    <ResponseField name="definition" type="string" required>`four_bucket_v1`.</ResponseField>
+    <ResponseField name="as_of" type="integer" required>Unix seconds of the data the counts were read from. For this page: the rollup row's version stamp.</ResponseField>
+    <ResponseField name="as_of_source" type="string" required>`pm_wallet_open_state`. `dust`, `resolved_unredeemed` and `held` are `null` here.</ResponseField>
+    <ResponseField name="active" type="integer" required>Open positions priced at $1 or more. Equals `active_positions`.</ResponseField>
+    <ResponseField name="unpriced" type="integer" required>Open positions with no defensible mark. Equals `unpriced_positions`.</ResponseField>
+    <ResponseField name="dust" type="integer or null" required>Priced under $1, market not resolved. `null` when not computed; named in `not_computed`, never served as `0`.</ResponseField>
+    <ResponseField name="resolved_unredeemed" type="integer or null" required>Priced under $1, market resolved. `null` when not computed.</ResponseField>
+    <ResponseField name="held" type="integer or null" required>Every token held. `null` when not computed.</ResponseField>
+    <ResponseField name="not_computed" type="array">Names of the `null` buckets; absent when all four are computed.</ResponseField>
+    <ResponseField name="not_computed_reason" type="string">Why: `not_in_rollup` (the profile's rollup has no such columns), `buckets_full_not_requested`, or `buckets_full_failed`.</ResponseField>
+  </Expandable>
 </ResponseField>
 
 <ResponseField name="reference_engine" type="object">
