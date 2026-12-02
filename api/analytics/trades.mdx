@@ -110,6 +110,8 @@ GET https://partner-api.bravadotrade.com/trader-analytics/trades
 | --- | --- | --- |
 | `400` | `invalid_cursor` | A cursor field is malformed, repeated, or missing a part of the key. |
 | `400` | none | `address` is missing or not a 40-hex wallet, or `limit` or `type` is not a valid value. The body is `{"error": "..."}` without a `code`. |
+| `429` | `overloaded` | The activity feed is at its route-wide concurrency limit (a bound on in-flight database work across all callers). The request waited up to 2 s for a slot. `Retry-After` carries the seconds to wait (2 for a first page, 5 for a deep page: `limit` over 100 or any `cursor_*`). First pages keep reserved slots, so a deep-page walk cannot starve them. Retry with backoff. |
+| `429` | `rate_limited` | This wallet's per-wallet rate on the feed is exhausted. `Retry-After` carries the seconds until one call is admitted. |
 
 ### Example
 
