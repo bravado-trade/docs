@@ -144,7 +144,10 @@ GET https://partner-api.bravadotrade.com/trader-analytics/traders/{address}/pnl
   — no unrealized component), `day_grained` (`interval=1d` — an exact daily
   mark), `day_grained_carried_forward` (`interval=1h` — no hourly
   unrealized-mark source exists, so the day's mark is repeated across its
-  hours rather than interpolated).
+  hours rather than interpolated), or `unknown_book_unseeded` (the wallet's
+  open positions have not been booked yet, so there is no known unrealized
+  value: the series carries the booked realized total only, never a made-up
+  mark).
 
   In every case the carried-forward mark has a staleness bound: once a mark
   is older than that bound, points that would otherwise carry it forward
@@ -153,11 +156,24 @@ GET https://partner-api.bravadotrade.com/trader-analytics/traders/{address}/pnl
   mark," never as "still holding whatever it last held."
 </ResponseField>
 
+<ResponseField name="booking_state" type="string" required>
+  `booked` or `pre_booking`. `pre_booking` means the wallet has real fills
+  that the accounting engine has not booked yet (typically the first few
+  minutes after a wallet's first trade): the `series` is then a flat line at
+  `0.000000` that is a **placeholder, not a measurement**. Realized and total
+  PnL are **unknown, not zero**, on every `pnl_type` (including `realized`,
+  whose `unrealized_marks` is `none` and so cannot say so). The state clears,
+  and the real curve replaces the placeholder, once booking lands: poll again
+  after a minute or two. Always `booked` for predict.fun.
+</ResponseField>
+
 <ResponseField name="empty_reason" type="string">
   Present **only** when `series` is empty: `no_wallet_history` for a wallet
-  this platform has never observed any activity for. A wallet with real
-  history but nothing inside the requested window is **not** empty — see
-  above — so this field is otherwise omitted.
+  this platform has never observed any activity for (neither booked nor in
+  the raw fill capture). A wallet with real history but nothing inside the
+  requested window is **not** empty — see above — and a wallet whose first
+  fills are not booked yet is **not** empty either: it gets the
+  `pre_booking` placeholder above. So this field is otherwise omitted.
 </ResponseField>
 
 <ResponseField name="series" type="array" required>
