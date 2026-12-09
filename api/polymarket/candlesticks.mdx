@@ -1,0 +1,101 @@
+---
+title: "Candlesticks"
+sidebarTitle: "/candlesticks/{condition_id}"
+description: "OHLCV candles of one outcome of a Polymarket market at 1m, 5m, 15m, 1h, 4h or 1d, built from executed trades. Predexon-compatible names; a bucket with no trade has no candle."
+---
+
+<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
+
+Executed-trade candles for one outcome of one market. The route takes your **Data API** credential (`analytics.read`). Each successful response costs **1 API credit**.
+
+- **Venue: Polymarket only.** There is no `venue` parameter.
+- **Exchange scope: CTF Exchange V1 and V2** (`exchange_scope: "ctf_v1_v2"`). ExchangeV3 (combo) fills are not included yet.
+- **Predexon-compatible names.** `interval`, `interval_seconds`, `candlesticks[]` with `end_period_ts`, `price` (`open`, `high`, `low`, `close`, `*_dollars`, `mean`, `previous`), `volume` and `trades_count`. The other fields are additions.
+- **One outcome per call.** A market has one price series per outcome token. `outcome_index` picks it (default `0`, the first outcome). The response names the `token_id` it served.
+
+## `GET /v2/polymarket/candlesticks/{condition_id}`
+
+```text
+GET https://partner-api.bravadotrade.com/v2/polymarket/candlesticks/{condition_id}?interval=60&start_time=1794000000&end_time=1794398400
+```
+
+<ParamField path="condition_id" type="string" required>The market's CTF condition id: `0x` followed by 64 hex characters.</ParamField>
+<ParamField query="interval" type="string" default="0">Candle width in minutes: `0` (auto), `1`, `5`, `15`, `60`, `240` or `1440`. The spellings `1m`, `5m`, `15m`, `1h`, `4h` and `1d` are accepted as aliases. Auto picks the smallest interval that covers your range and returns at most 1500 candles. See [Intervals and ranges](#intervals-and-ranges).</ParamField>
+<ParamField query="start_time" type="integer">Range start, unix seconds. Floored to a candle boundary. Default: `end_time` minus 7 days (the interval's maximum range if that is shorter), or the beginning of time for `1440`.</ParamField>
+<ParamField query="end_time" type="integer">Range end, unix seconds. Ceiled to a candle boundary. Default: now. Must be after `start_time`.</ParamField>
+<ParamField query="outcome_index" type="integer" default="0">The outcome token to chart: `0` is the first outcome, `1` the second. A market without that outcome is refused with `400`.</ParamField>
+
+Unknown query parameters, and parameters given twice, are refused with `400`. They are never ignored.
+
+### Intervals and ranges
+
+| `interval` | Width | Maximum range |
+| --- | --- | --- |
+| `1` | 1 minute | 7 days |
+| `5` | 5 minutes | 14 days |
+| `15` | 15 minutes | 30 days |
+| `60` | 1 hour | 90 days |
+| `240` | 4 hours | 180 days |
+| `1440` | 1 day | unlimited |
+
+A wider range is refused with `400`. It is never truncated. Candles sit on UTC epoch-aligned buckets, so a `240` or `1440` candle starts at a fixed UTC hour or midnight.
+
+### Response
+
+<ResponseField name="condition_id" type="string" required>The requested condition id (lowercase `0x`).</ResponseField>
+<ResponseField name="token_id" type="string" required>The outcome token charted, as a decimal string.</ResponseField>
+<ResponseField name="outcome_index" type="integer" required>The outcome charted.</ResponseField>
+<ResponseField name="market_id" type="string" required>The Polymarket market id, or `null` if it is not known.</ResponseField>
+<ResponseField name="first_trade_ts" type="integer" required>The token's first trade, unix seconds, at **minute** resolution (the start of the minute), over all time, not only your range. `null` if the token has no candle.</ResponseField>
+<ResponseField name="last_trade_ts" type="integer" required>The token's last trade, same rules as `first_trade_ts`.</ResponseField>
+<ResponseField name="interval" type="integer" required>The resolved interval in minutes.</ResponseField>
+<ResponseField name="interval_seconds" type="integer" required>The resolved interval in seconds, the candle width.</ResponseField>
+<ResponseField name="start_time · end_time" type="integer" required>The range you asked for, or the default that was applied.</ResponseField>
+<ResponseField name="bucket_start_time · bucket_end_time" type="integer" required>The whole-candle range actually read (start floored, end ceiled).</ResponseField>
+<ResponseField name="candlesticks" type="array" required>Candles, oldest first. See the table below.</ResponseField>
+<ResponseField name="venue" type="string" required>Always `polymarket`.</ResponseField>
+<ResponseField name="exchange_scope" type="string" required>Always `ctf_v1_v2`.</ResponseField>
+<ResponseField name="price_basis" type="string" required>Always `executed_trade_price_per_share`: prices are what trades executed at, in USD per share (0 to 1).</ResponseField>
+<ResponseField name="volume_basis" type="string" required>Always `all_fill_legs`. See [Volume](#volume).</ResponseField>
+<ResponseField name="source" type="string" required>The rollup read: `pm_token_candles_1m`.</ResponseField>
+
+Each `candlesticks[]` entry:
+
+| Field | Meaning |
+| --- | --- |
+| `end_period_ts` | End of the candle, unix seconds (start plus `interval_seconds`). |
+| `start_period_ts` | Start of the candle, unix seconds. |
+| `price.open` · `price.high` · `price.low` · `price.close` | Trade prices in USD per share, as numbers. `open` is the first trade of the first minute, `close` the last trade of the last minute. |
+| `price.open_dollars` … `price.close_dollars` | The same prices as strings with exactly 6 decimals, for exact arithmetic. |
+| `price.mean` · `price.mean_dollars` | Volume-weighted price: total USD divided by total shares, rounded down to 6 decimals. |
+| `price.previous` · `price.previous_dollars` | The previous candle's close **in this response**. `null` on the first candle: its predecessor is outside your range. |
+| `volume` | USD volume of every fill leg. See [Volume](#volume). |
+| `taker_volume` | USD volume of the taker side only (each match once). |
+| `trades_count` | Number of fill legs. |
+| `taker_trades_count` | Number of taker-side fills. |
+
+### A missing candle means no trade
+
+A bucket in which nothing traded has **no candle**. It is not forward-filled and it is never a candle of zeros. To chart a continuous line, carry the previous `close` forward yourself.
+
+### Volume
+
+`volume` sums every fill leg: the taker order's row **and** each maker order's row. It is about **2x the matched volume**, the same basis as the [market volume chart](/api/polymarket/volume-charts). `taker_volume` counts each match once, from the aggressor side. `trades_count` counts legs, not matches.
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| `400` | `unknown_param` | A query parameter this route does not accept. |
+| `400` | `invalid_param` | A malformed `condition_id`, `interval`, `start_time`, `end_time` or `outcome_index`, or a repeated parameter. |
+| `400` | `BAD_REQUEST` | Refused by the analytics service: `end_time` not after `start_time`, a range over the interval's cap, or an `outcome_index` the market does not have. |
+| `404` | `NOT_FOUND` | The condition id is not a known Polymarket market. |
+| `401` / `403` / `402` / `429` | | Signature, scope, credit allowance, rate limit. |
+| `503` | `UNAVAILABLE` | The analytics source is unavailable. Retry. |
+
+Two layers answer a `400`, and their envelopes differ. The API edge sends `{"error": "<message>", "code": "unknown_param" | "invalid_param"}`. The analytics service sends `{"error": "BAD_REQUEST" | "NOT_FOUND" | "UNAVAILABLE", "message": "<message>"}`. Read the typed code from `code` when it is present, otherwise from `error`.
+
+## Related
+
+- [Volume charts](/api/polymarket/volume-charts): volume per hour, day or week.
+- [Top holders](/api/polymarket/top-holders): who holds the market.

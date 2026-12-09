@@ -1,7 +1,7 @@
 ---
 title: "Polymarket Analytics"
 sidebarTitle: "Overview"
-description: "Wallet leaderboard, wallet profiles and identities, market top holders, volume charts, smart-activity markets and positions for Polymarket, on one partner credential. Predexon-compatible names, plain-USD numbers, 0–1 ratios, unix-second timestamps."
+description: "Wallet leaderboard, wallet profiles and identities, market top holders, volume charts, candlesticks, builder analytics, smart-activity markets and positions for Polymarket, on one partner credential. Predexon-compatible names, plain-USD numbers, 0–1 ratios, unix-second timestamps."
 ---
 
 <Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values in these pages are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
@@ -29,5 +29,7 @@ These hold across every endpoint on this surface:
 - [`GET /v2/polymarket/wallet/identity/{wallet}` and `POST /v2/polymarket/wallet/identities`](/api/polymarket/wallet-identity) — full public identity with signer and wallet type.
 - [`GET /v2/polymarket/market/{condition_id}/top-holders`](/api/polymarket/top-holders) — a market's holders, ranked.
 - [`GET /v2/polymarket/wallet/volume-chart/{wallet}` and `GET /v2/polymarket/volume-chart/{condition_id}`](/api/polymarket/volume-charts) — hourly, daily or weekly volume.
+- [`GET /v2/polymarket/candlesticks/{condition_id}`](/api/polymarket/candlesticks) — OHLCV candles of a market outcome at 1m to 1d.
+- [`GET /v2/polymarket/builders/{builder_code}`, `/timeseries`, `/markets` and `GET /v2/polymarket/builders/wallet/{wallet}`](/api/polymarket/builders) — builder volume, fees, markets and per-wallet builder breakdown (V2 orders; the builder fee share is `null`, not on chain).
 - [`GET /v2/polymarket/markets/smart-activity`](/api/polymarket/smart-activity) — per-market smart-cohort aggregates.
 - [`GET /v2/polymarket/positions`](/api/analytics/positions) — positions across every indexed wallet (documented alongside the canonical positions endpoint).
