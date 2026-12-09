@@ -19,8 +19,8 @@ Lists order fills of the Polymarket V2 exchanges, newest first. Every request ne
 GET https://partner-api.bravadotrade.com/v2/polymarket/trades?start_time=1796600000&end_time=1796603600&addresses=0x...&limit=100
 ```
 
-<ParamField query="start_time" type="integer" required>Window start, unix **seconds** (inclusive). A millisecond value is refused as a window that is too large.</ParamField>
-<ParamField query="end_time" type="integer" required>Window end, unix **seconds** (exclusive). `end_time - start_time` must be greater than 0 and at most 31 days (2,678,400 seconds).</ParamField>
+<ParamField query="start_time" type="integer" required>Window start, unix **seconds** (inclusive). Must be at most 4102444800 (year 2100): a millisecond value is refused with `invalid_param`.</ParamField>
+<ParamField query="end_time" type="integer" required>Window end, unix **seconds** (exclusive), same range as `start_time`. `end_time - start_time` must be greater than 0 and at most 31 days (2,678,400 seconds).</ParamField>
 <ParamField query="addresses" type="string">Comma-separated wallet addresses (`0x` followed by 40 hex characters), at most **100** distinct. Keeps fills of orders owned by these wallets. Repeated addresses count once.</ParamField>
 <ParamField query="condition_id" type="string">Keep fills of one market: `0x` followed by 64 hex characters. An unknown market is a `404`.</ParamField>
 <ParamField query="token_id" type="string">Keep fills of one outcome token (decimal). With `condition_id`, the token must belong to that market, otherwise the result is empty.</ParamField>
@@ -32,7 +32,7 @@ GET https://partner-api.bravadotrade.com/v2/polymarket/trades?start_time=1796600
 <ParamField query="min_usd" type="string">Keep fills of at least this much pUSD (inclusive). A non-negative decimal with at most 6 decimal places.</ParamField>
 <ParamField query="max_usd" type="string">Keep fills of at most this much pUSD (inclusive). Same format as `min_usd`; it must not be below `min_usd`.</ParamField>
 <ParamField query="limit" type="integer" default="100">Rows per page, 1–500.</ParamField>
-<ParamField query="pagination_key" type="string">The `pagination.pagination_key` of the previous page. It only works with the same window and filters. A key from a different query is refused with a `400`.</ParamField>
+<ParamField query="pagination_key" type="string">The `pagination.pagination_key` of the previous page. It only works with the same window and filters (`limit` may change between pages). A key from a different query is refused with a `400`.</ParamField>
 
 Unknown query parameters, and parameters given twice, are refused with `400`. They are never ignored.
 
@@ -42,29 +42,29 @@ Unknown query parameters, and parameters given twice, are refused with `400`. Th
 <ResponseField name="pagination" type="object" required>`limit`, `count`, `has_more` (boolean) and `pagination_key` (string, `null` on the last page).</ResponseField>
 <ResponseField name="venue" type="string" required>Always `polymarket`.</ResponseField>
 <ResponseField name="exchange_scope" type="string" required>Always `ctf_v2`.</ResponseField>
-<ResponseField name="coverage" type="object" required>`from` (unix seconds of the first V2 fill held, `null` if there is none), `complete` (`true` when your `start_time` is at or after `from`), `v1_history` (always `false`) and `combo` (always `false`).</ResponseField>
+<ResponseField name="coverage" type="object" required>`from` (unix seconds of the first V2 fill held, `null` if there is none), `complete` (`true` when your `start_time` is at or after `from`; it says nothing about the end of the window, and is `false` when `from` is `null`), `v1_history` (always `false`) and `combo` (always `false`).</ResponseField>
 <ResponseField name="start_time" type="integer" required>The requested window start.</ResponseField>
 <ResponseField name="end_time" type="integer" required>The requested window end.</ResponseField>
 <ResponseField name="served_at" type="integer" required>Unix seconds when the response was built.</ResponseField>
 
-**Entry fields.** Money and share counts are plain JSON numbers built from exact integers. Prices are 0–1. Timestamps are unix seconds.
+**Entry fields.** `shares`, `usd` and `fee` are whole units (pUSD / shares) with at most 6 decimals, built from exact micro-unit integers; parse them as decimals if you need exactness. Addresses are lowercase `0x` hex; input addresses, `condition_id` and `builder` are accepted in any case. Prices are 0–1. Timestamps are unix seconds.
 
 | Field | Meaning |
 | --- | --- |
 | `timestamp` / `block_number` | Block time (unix seconds) and the Polygon block of the fill. |
-| `tx_hash` / `log_index` | The transaction and the log of the `OrderFilled` event. `(block_number, log_index)` identifies the fill. |
+| `tx_hash` / `log_index` | The transaction and the log index of the `OrderFilled` event (the block-level log index). `(block_number, log_index)` identifies the fill. |
 | `order_hash` | The order's hash (`0x` + 64 hex). |
 | `exchange` | The exchange contract that emitted the fill (CTF Exchange V2 or NegRisk CTF Exchange V2). |
 | `wallet` | The owner of the order of this row. |
 | `role` | `taker` when the order was the aggressor, `maker` when it was resting. |
-| `maker` | The maker address on a `maker` row. `null` on a `taker` row: the aggressor faces up to several makers, who have their own `maker` rows under the same `tx_hash`. |
+| `maker` | The maker address on a `maker` row. `null` on a `taker` row (the on-chain event of a taker fill names the exchange as its `taker` and the aggressor as its `maker`; this page serves the aggressor as `taker` instead): the aggressor faces up to several makers, who have their own `maker` rows under the same `tx_hash`. |
 | `taker` | The real taker address (equal to `wallet` on a `taker` row). |
 | `side` | `buy` or `sell`: the side of `wallet`. |
 | `token_id` | The outcome token (decimal string). |
 | `condition_id` / `market_id` / `outcome` / `outcome_index` / `neg_risk` | Market labels from the catalogue. `null` when unknown, see `catalogue`. `market_id` and `outcome` are also `null` for a token whose market the catalogue does not list. |
 | `catalogue` | `mapped`, or `unmapped` when the token is not in the catalogue (every label above is then `null`, not a guess). |
 | `shares` / `usd` / `price` | Shares filled, pUSD paid (buy) or received (sell) before the fee, and `usd / shares` to 6 decimal places. |
-| `fee` | The fee reported on the fill, in pUSD. On a `buy` it is charged on top of `usd`; on a `sell` it is taken out of `usd`. Most `taker` rows carry a fee; most `maker` rows do not. |
+| `fee` | The fee reported on the fill, in pUSD. On a `buy` it is charged on top of `usd`; on a `sell` it is taken out of `usd`. Either role may carry a fee; the value is served as the event reports it. |
 | `builder` | The builder code of the order (`0x` + 64 hex), or `null` when the order carried none. The builder's own fee share is not on chain and is not served. |
 
 <Info>
@@ -80,7 +80,7 @@ Fills are ordered by block, then by log index, newest first. Paging is keyset-ba
 | Status | Code | Meaning |
 | --- | --- | --- |
 | `400` | `unknown_param` | A query parameter this route does not accept. |
-| `400` | `invalid_param` | A malformed value, a missing `start_time` or `end_time`, or a repeated parameter. |
+| `400` | `invalid_param` | A malformed value (including a bad `side`, `role`, `limit`, address, `token_id`, the all-zero `builder`, or a timestamp above 4102444800), a missing `start_time` or `end_time`, or a repeated parameter. |
 | `400` | `invalid_window` | `start_time` is not before `end_time`. |
 | `400` | `window_too_large` | The window is longer than 31 days. |
 | `400` | `too_many_addresses` | More than 100 distinct addresses. |
