@@ -12,6 +12,7 @@ Lists the wallets holding an open position in one market, ranked by the metric y
 - **Exchange scope: CTF Exchange V1 and V2** (`exchange_scope: "ctf_v1_v2"` on every response). Markets created on ExchangeV3 (combo markets, live since about 2026-11-02) are not covered yet.
 - **Predexon-compatible names.** `entries[]`, `rank`, `user`, `position_shares`, `position_value_usd`, `avg_price`, `realized_pnl`, `unrealized_pnl`, `trade_count`, `first_trade_at`, `last_trade_at`, `pagination` and `total_count` use Predexon's names, so you can switch base URLs. The other fields are additions.
 - **Same numbers as positions.** Each row has the same shares, mark, cost, realized and unrealized PnL as the matching row of [`GET /v2/polymarket/positions`](/api/analytics/positions) for that wallet and token.
+- **Traders only.** Protocol, operator and relayer contracts, including the non-trader position sink `0xa5ef39c3d3e10d0b270233af41cac69796b12966`, are not holders: they are excluded from `entries`, `total_count`, `total_holders` and every sort, exactly as in the multi-wallet [positions](/api/analytics/positions) lists.
 
 ## `GET /v2/polymarket/market/{condition_id}/top-holders`
 
@@ -58,16 +59,16 @@ Unknown query parameters, and parameters given twice, are refused with `400`. Th
 | `position_shares` | Shares held. |
 | `current_price` | The current mark, 0–1. `null` when `mark_source` is `unknown`. |
 | `position_value_usd` | `position_shares × current_price`. `null` when the mark is unknown. |
-| `cost_basis` / `avg_price` | Cost of the open shares, and cost per share. `null` when `cost_source` is `unknown`. |
-| `realized_pnl` | Realized PnL on this position. |
-| `unrealized_pnl` | Value minus cost. `null` when the mark or the cost is unknown. |
-| `total_pnl` | `realized_pnl + unrealized_pnl`. `null` exactly when `unrealized_pnl` is `null`. |
+| `cost_basis` / `avg_price` | Cost of the open shares, and cost per share. `null` when `cost_source` is `unknown` or `unknown_implausible_avg`. |
+| `realized_pnl` | Realized PnL on this position. `null` when the wallet has no realized-fills record for this token (`realized_pnl_source` is `not_in_projection`): unknown, not `0`. |
+| `unrealized_pnl` | Value minus cost. `null` when the mark or the cost is unknown, including a position none of whose shares has a known cost. |
+| `total_pnl` | `realized_pnl + unrealized_pnl`. `null` when either is `null`. |
 | `trade_count` / `first_trade_at` / `last_trade_at` | Trades in this market, and the times of the first and last. `null` when the wallet has no trade record in this market (for example, it received the shares by transfer). |
-| `cost_source` / `mark_source` | Provenance. A value of `unknown` means the matching figures above are `null`. |
+| `cost_source` / `mark_source` | Provenance. `cost_source` is `lot_state`, `unknown`, or `unknown_implausible_avg` (the recorded cost would imply an average entry price above 1.00, which is impossible for a binary share, so cost is served as unknown). `unknown` and `unknown_implausible_avg` mean the cost-derived figures above are `null`. |
 | `shares_source` | Where the share count comes from: `book` or `fifo_lot`. |
-| `realized_pnl_source` | Where `realized_pnl` is read from (`pm_global_positions`). |
+| `realized_pnl_source` | `fifo_fills` (sum of the token's fills) or `not_in_projection` (no fills record: `realized_pnl` is `null`). |
 | `unrealized_pnl_source` | `mark_and_lot_cost`, `unknown_mark` or `unknown_cost`. |
-| `updated_at` | Unix seconds of the position's latest economic event. |
+| `updated_at` | Unix seconds of the position's latest economic event. `null` when none is recorded. |
 | `collateral` / `collateral_source` | The ERC-20 the token was minted with (lowercase `0x`), or `null` with `collateral_source: "unknown"`. Otherwise `collateral_source` is `pm_ctf_position`. |
 | `canonical` | `true` for the market's catalogued token; `false` for a token minted with a different collateral (it is grouped under its catalogued sibling's outcome and ranked at the sibling's price; `token_id` is the real on-chain id); `null` when unknown (not `false`). |
 | `identity_source` | `catalogue`, `collateral_sibling` or `uncatalogued`. |
@@ -75,7 +76,7 @@ Unknown query parameters, and parameters given twice, are refused with `400`. Th
 | `recognized_capital` / `recognized_capital_source` | USD, plain number. Proceeds on unknown-basis shares recognized as capital (PMWAS §7.7(b)); **not** PnL and not part of `realized_pnl` or `total_pnl`. `null` with `recognized_capital_source: "pre_convention"` when unknown; otherwise `fifo_fills`. |
 
 <Info>
-**Unknown is `null`, never `0`.** For many open holders, the cost of their shares cannot yet be attributed. Those rows have `cost_source: "unknown"`, with `avg_price`, `cost_basis`, `unrealized_pnl` and `total_pnl` all `null`. Do not read `null` as a zero cost or a breakeven position.
+**Unknown is `null`, never `0`.** For many open holders, the cost of their shares cannot yet be attributed. Those rows have `cost_source: "unknown"` (or `unknown_implausible_avg`), with `avg_price`, `cost_basis`, `unrealized_pnl` and `total_pnl` all `null`. Do not read `null` as a zero cost or a breakeven position.
 </Info>
 
 ### Ordering and paging
