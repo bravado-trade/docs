@@ -1,0 +1,104 @@
+---
+title: "Trades"
+sidebarTitle: "/trades"
+description: "The Polymarket fill tape: every order fill of the CTF Exchange V2 and of ExchangeV3 Binary and NegRisk markets in a time window of up to 31 days, filterable by up to 100 wallets, market, builder code, side, role and size. Predexon-compatible shape; unknown labels are null with a provenance flag."
+---
+
+<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
+
+Lists order fills of Polymarket, newest first. Every request needs a time window of at most 31 days (`start_time` and `end_time`). The route takes your **Data API** credential (`analytics.read`).
+
+- **Venue: Polymarket only.** There is no `venue` parameter.
+- **Exchange scope (`exchange_scope: "ctf_v2_pv2"` on every response).** Two sources, told apart by each row's `protocol`:
+  - `clob_v2`: CTF Exchange V2 and NegRisk CTF Exchange V2.
+  - `pv2_binary` and `pv2_negrisk`: ExchangeV3 (`0xe3333700ca9d93003f00f0f71f8515005f6c00aa`), Protocol V2 module 1 (Binary markets) and module 2 (NegRisk markets). Together they carried about three quarters of Polymarket's fills on 2026-12-06.
+  - **Not served:** V1 exchange history (before the V2 exchanges) and ExchangeV3 module 3 (combinatorial markets). `coverage.v1_history` and `coverage.combinatorial` are always `false`.
+- **`condition_id` has two forms.** For `clob_v2` rows it is the CTF condition id. For `pv2_*` rows it is the Protocol V2 structured ConditionId as the market catalogue holds it (its last byte is `00`). The same market can trade on both; filter by `token_id` or by each `condition_id` to cover both.
+- **One row is one order's fill.** A match between one taker and several makers has one row per order: one `taker` row for the aggressor and one `maker` row for each resting order. `wallet` owns the order of that row, `side` is that wallet's own side, and `taker` is always the real taker address.
+- **`addresses=<wallet>` returns the wallet's fills on the served sources.** The filter matches the wallet's own orders, as a maker and as a taker, on every exchange in the scope above. The counterparty's rows are separate rows under its own address.
+
+## `GET /v2/polymarket/trades`
+
+```text
+GET https://partner-api.bravadotrade.com/v2/polymarket/trades?start_time=1796600000&end_time=1796603600&addresses=0x...&limit=100
+```
+
+<ParamField query="start_time" type="integer" required>Window start, unix **seconds** (inclusive). Must be at most 4102444800 (year 2100): a millisecond value is refused with `invalid_param`.</ParamField>
+<ParamField query="end_time" type="integer" required>Window end, unix **seconds** (exclusive), same range as `start_time`. `end_time - start_time` must be greater than 0 and at most 31 days (2,678,400 seconds).</ParamField>
+<ParamField query="addresses" type="string">Comma-separated wallet addresses (`0x` followed by 40 hex characters), at most **100** distinct. Keeps fills of orders owned by these wallets. Repeated addresses count once.</ParamField>
+<ParamField query="condition_id" type="string">Keep fills of one market: `0x` followed by 64 hex characters. An unknown market is a `404`.</ParamField>
+<ParamField query="token_id" type="string">Keep fills of one outcome token (decimal). With `condition_id`, the token must belong to that market, otherwise the result is empty.</ParamField>
+<ParamField query="builder" type="string">Keep fills of orders placed with this builder code: `0x` followed by 64 hex characters. The all-zero code means "no builder" and is refused.</ParamField>
+<ParamField query="side" type="string">`buy` or `sell`: the side of the wallet whose order the row is.</ParamField>
+<ParamField query="role" type="string">`taker` keeps the aggressor's rows, `maker` keeps the resting orders' rows.</ParamField>
+<ParamField query="min_shares" type="string">Keep fills of at least this many shares (inclusive). A non-negative decimal with at most 6 decimal places.</ParamField>
+<ParamField query="max_shares" type="string">Keep fills of at most this many shares (inclusive). Same format as `min_shares`; it must not be below `min_shares`.</ParamField>
+<ParamField query="min_usd" type="string">Keep fills of at least this much pUSD (inclusive). A non-negative decimal with at most 6 decimal places.</ParamField>
+<ParamField query="max_usd" type="string">Keep fills of at most this much pUSD (inclusive). Same format as `min_usd`; it must not be below `min_usd`.</ParamField>
+<ParamField query="limit" type="integer" default="100">Rows per page, 1–500.</ParamField>
+<ParamField query="pagination_key" type="string">The `pagination.pagination_key` of the previous page. It only works with the same window and filters (`limit` may change between pages). A key from a different query is refused with a `400`.</ParamField>
+
+Unknown query parameters, and parameters given twice, are refused with `400`. They are never ignored.
+
+### Response
+
+<ResponseField name="entries" type="array" required>Fills, newest first. The fields are in the table below.</ResponseField>
+<ResponseField name="pagination" type="object" required>`limit`, `count`, `has_more` (boolean) and `pagination_key` (string, `null` on the last page).</ResponseField>
+<ResponseField name="venue" type="string" required>Always `polymarket`.</ResponseField>
+<ResponseField name="exchange_scope" type="string" required>Always `ctf_v2_pv2`.</ResponseField>
+<ResponseField name="coverage" type="object" required>`from` (unix seconds of the first V2 fill held, `null` if there is none), `through` (unix seconds of the ingest frontier: the older of the two sources' newest fills; `null` if a source is empty), `complete` (`true` only when `start_time` is at or after `from` **and** `end_time` is at or before `through`), `v1_history` (always `false`) and `combinatorial` (always `false`).</ResponseField>
+<ResponseField name="start_time" type="integer" required>The requested window start.</ResponseField>
+<ResponseField name="end_time" type="integer" required>The requested window end.</ResponseField>
+<ResponseField name="served_at" type="integer" required>Unix seconds when the response was built.</ResponseField>
+
+**Entry fields.** `shares`, `usd` and `fee` are whole units (pUSD / shares) with at most 6 decimals, built from exact micro-unit integers; parse them as decimals if you need exactness. Addresses are lowercase `0x` hex; input addresses, `condition_id` and `builder` are accepted in any case. Prices are 0–1. Timestamps are unix seconds.
+
+| Field | Meaning |
+| --- | --- |
+| `timestamp` / `block_number` | Block time (unix seconds) and the Polygon block of the fill. |
+| `tx_hash` / `log_index` | The transaction and the log index of the `OrderFilled` event (the block-level log index). `(block_number, log_index)` identifies the fill. |
+| `order_hash` | The order's hash (`0x` + 64 hex). |
+| `exchange` | The exchange contract that emitted the fill: CTF Exchange V2, NegRisk CTF Exchange V2 or ExchangeV3. |
+| `protocol` | `clob_v2`, `pv2_binary` (ExchangeV3 module 1) or `pv2_negrisk` (ExchangeV3 module 2). |
+| `wallet` | The owner of the order of this row. |
+| `role` | `taker` when the order was the aggressor, `maker` when it was resting. |
+| `maker` | The maker address on a `maker` row. `null` on a `taker` row (the on-chain event of a taker fill names the exchange as its `taker` and the aggressor as its `maker`; this page serves the aggressor as `taker` instead): the aggressor faces up to several makers, who have their own `maker` rows under the same `tx_hash`. |
+| `taker` | The real taker address (equal to `wallet` on a `taker` row). |
+| `side` | `buy` or `sell`: the side of `wallet`. |
+| `token_id` | The outcome token (decimal string). |
+| `condition_id` / `market_id` / `outcome` / `outcome_index` / `neg_risk` | Market labels from the catalogue. `null` when unknown, see `catalogue`. `market_id` and `outcome` are also `null` for a token whose market the catalogue does not list. |
+| `catalogue` | `mapped`, or `unmapped` when the token is not in the catalogue (every label above is then `null`, not a guess). |
+| `shares` / `usd` / `price` | Shares filled, pUSD paid (buy) or received (sell) before the fee, and `usd / shares` to 6 decimal places (`null` for a zero-share fill). |
+| `fee` | The fee reported on the fill, in pUSD. On a `buy` it is charged on top of `usd`; on a `sell` it is taken out of `usd`. Either role may carry a fee; the value is served as the event reports it. |
+| `builder` | The builder code of the order (`0x` + 64 hex), or `null` when the order carried none. The builder's own fee share is not on chain and is not served. |
+
+<Info>
+**Unknown is `null`, never `0`.** A token the catalogue does not hold is served with `catalogue: "unmapped"` and null labels. Do not read a null `condition_id` as "not a market". An empty page with `has_more: true` is not the end of the data either.
+</Info>
+
+### Ordering and paging
+
+Fills are ordered by block, then by log index, newest first. Paging is keyset-based, so a page never repeats or skips a fill. To keep every request fast, one request reads a bounded span of the window. For a **narrow filter** (one wallet, a rare builder) that span may hold no match, so a page can be **short or empty while `has_more` is `true`**. Keep following `pagination_key` until `has_more` is `false`.
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| `400` | `unknown_param` | A query parameter this route does not accept. |
+| `400` | `invalid_param` | A malformed value (including a bad `side`, `role`, `limit`, address, `token_id`, the all-zero `builder`, or a timestamp above 4102444800), a missing `start_time` or `end_time`, or a repeated parameter. |
+| `400` | `invalid_window` | `start_time` is not before `end_time`. |
+| `400` | `window_too_large` | The window is longer than 31 days. |
+| `400` | `too_many_addresses` | More than 100 distinct addresses. |
+| `400` | `invalid_range` | `min_shares` above `max_shares`, or `min_usd` above `max_usd`. |
+| `400` | `invalid_pagination_key` | The `pagination_key` is not a trades cursor, or was issued for a different window or filters. |
+| `404` | `not_found` | The `condition_id` is not a known Polymarket market. |
+| `401` / `402` / `403` | | Signature, credit allowance, scope. |
+| `429` | `overloaded` | The route is at its concurrency limit. Retry after the `Retry-After` seconds. |
+| `503` | `unavailable` | The analytics source is unavailable. Retry. |
+
+Every error is JSON: `{"error": "<message>", "code": "<code>"}`.
+
+## Related
+
+- [Top holders of a market](/api/polymarket/top-holders): who holds a market now.
+- [Wallet volume chart](/api/polymarket/volume-charts): volume over time.
