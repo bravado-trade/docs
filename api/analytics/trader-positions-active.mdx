@@ -10,6 +10,8 @@ description: "The wallet's currently open positions."
 
 Returns only the wallet's currently open positions. Response shape matches [/positions](/api/analytics/trader-positions).
 
+`total` is `active_positions + unpriced_positions - uncatalogued_count` (with `include_uncatalogued=true`, `active_positions + unpriced_positions`). Priced positions under $1 are not listed.
+
 ```text
 GET https://partner-api.bravadotrade.com/trader-analytics/traders/{address}/positions/active
 ```
@@ -41,7 +43,23 @@ GET https://partner-api.bravadotrade.com/trader-analytics/traders/{address}/posi
 <ResponseField name="total" type="integer" required>Number of positions before paging.</ResponseField>
 <ResponseField name="limit" type="integer" required>The page size applied.</ResponseField>
 <ResponseField name="offset" type="integer" required>The offset applied.</ResponseField>
-<ResponseField name="unpriced_positions" type="integer" required>Open positions with an unknown mark, over the whole list before paging (0 included). It equals the number of open rows whose `mark_source` is `unknown`; those rows are listed with null mark and value, never valued at `0`. The profile (`GET /traders/{address}`) does not serve this count.</ResponseField>
+<ResponseField name="unpriced_positions" type="integer" required>Open positions with an unknown mark, over the whole list before paging (0 included). It equals the number of open rows whose `mark_source` is `unknown`; those rows are listed with null mark and value, never valued at `0`. It equals the profile's `unpriced_positions` at the same instant.</ResponseField>
+<ResponseField name="active_positions" type="integer">Open positions priced at $1 or more: the `active` bucket, the same number and definition as the profile's `active_positions`. Omitted when the open list is unknown (`open_value_source` is set).</ResponseField>
+<ResponseField name="position_buckets" type="object">
+  The one definition of a held position (`four_bucket_v1`), the same object on this page and on the positions routes. Every token the wallet holds is in exactly one bucket, tested in this order: `unpriced` (no defensible mark), `active` (priced, worth at least $1), `resolved_unredeemed` (priced, under $1, its market resolved) or `dust` (priced, under $1, not resolved). `active + dust + resolved_unredeemed + unpriced = held`.
+  <Expandable title="properties">
+    <ResponseField name="definition" type="string" required>`four_bucket_v1`.</ResponseField>
+    <ResponseField name="as_of" type="integer" required>Unix seconds of the data the counts were read from. Here: the time of the balance read.</ResponseField>
+    <ResponseField name="as_of_source" type="string" required>`pm_wallet_position`. `active` and `unpriced` are always exact. `dust`, `resolved_unredeemed` and `held` are `null` unless computed.</ResponseField>
+    <ResponseField name="active" type="integer" required>Open positions priced at $1 or more. Equals `active_positions`.</ResponseField>
+    <ResponseField name="unpriced" type="integer" required>Open positions with no defensible mark. Equals `unpriced_positions`.</ResponseField>
+    <ResponseField name="dust" type="integer or null" required>Priced under $1, market not resolved. `null` when not computed; named in `not_computed`, never served as `0`.</ResponseField>
+    <ResponseField name="resolved_unredeemed" type="integer or null" required>Priced under $1, market resolved. `null` when not computed.</ResponseField>
+    <ResponseField name="held" type="integer or null" required>Every token held. `null` when not computed.</ResponseField>
+    <ResponseField name="not_computed" type="array">Names of the `null` buckets; absent when all four are computed.</ResponseField>
+    <ResponseField name="not_computed_reason" type="string">Why: `not_in_rollup` (the profile's rollup has no such columns), `buckets_full_not_requested`, or `buckets_full_failed`.</ResponseField>
+  </Expandable>
+</ResponseField>
 <ResponseField name="unbooked_activity" type="object" required>
   Disclosure of activity the positions and PnL on this response do **not** include. Same block as on [`GET /traders/{address}`](/api/analytics/trader#response). Always present; never `null`, and never an empty object. Until Polymarket Protocol V2 Binary and NegRisk (module 1 and 2) fills are booked, every figure for a wallet that traded those markets omits those fills, and this block says how many.
 
