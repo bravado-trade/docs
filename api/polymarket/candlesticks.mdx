@@ -1,7 +1,7 @@
 ---
 title: "Candlesticks"
 sidebarTitle: "/candlesticks/{condition_id}"
-description: "OHLCV candles of one outcome of a Polymarket market at 1m, 5m, 15m, 1h, 4h or 1d, built from executed trades. Predexon-compatible names; a bucket with no trade has no candle."
+description: "OHLCV candles of one outcome of a Polymarket market at 1m, 5m, 15m, 1h, 4h or 1d, built from executed trades. Volume counts each match once. A bucket with no trade has no candle."
 ---
 
 <Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
@@ -10,7 +10,7 @@ Executed-trade candles for one outcome of one market. The route takes your **Dat
 
 - **Venue: Polymarket only.** There is no `venue` parameter.
 - **Exchange scope: CTF Exchange V1 and V2** (`exchange_scope: "ctf_v1_v2"`). ExchangeV3 (combo) fills are not included yet.
-- **Predexon-compatible names.** `interval`, `interval_seconds`, `candlesticks[]` with `end_period_ts`, `price` (`open`, `high`, `low`, `close`, `*_dollars`, `mean`, `previous`), `volume` and `trades_count`. The other fields are additions.
+- **Predexon-compatible names.** `interval`, `interval_seconds`, `candlesticks[]` with `end_period_ts`, `price` (`open`, `high`, `low`, `close`, `mean`, `previous`), `volume` and `trades_count`. The other fields are additions.
 - **One outcome per call.** A market has one price series per outcome token. `outcome_index` picks it (default `0`, the first outcome). The response names the `token_id` it served.
 
 ## `GET /v2/polymarket/candlesticks/{condition_id}`
@@ -56,7 +56,7 @@ A wider range is refused with `400`. It is never truncated. Candles sit on UTC e
 <ResponseField name="venue" type="string" required>Always `polymarket`.</ResponseField>
 <ResponseField name="exchange_scope" type="string" required>Always `ctf_v1_v2`.</ResponseField>
 <ResponseField name="price_basis" type="string" required>Always `executed_trade_price_per_share`: prices are what trades executed at, in USD per share (0 to 1).</ResponseField>
-<ResponseField name="volume_basis" type="string" required>Always `all_fill_legs`. See [Volume](#volume).</ResponseField>
+<ResponseField name="volume_basis" type="string" required>Always `matched_once_taker_legs`. See [Volume](#volume).</ResponseField>
 <ResponseField name="source" type="string" required>The rollup read: `pm_token_candles_1m`.</ResponseField>
 
 Each `candlesticks[]` entry:
@@ -66,13 +66,10 @@ Each `candlesticks[]` entry:
 | `end_period_ts` | End of the candle, unix seconds (start plus `interval_seconds`). |
 | `start_period_ts` | Start of the candle, unix seconds. |
 | `price.open` · `price.high` · `price.low` · `price.close` | Trade prices in USD per share, as numbers. `open` is the first trade of the first minute, `close` the last trade of the last minute. |
-| `price.open_dollars` … `price.close_dollars` | The same prices as strings with exactly 6 decimals, for exact arithmetic. |
-| `price.mean` · `price.mean_dollars` | Volume-weighted price: total USD divided by total shares, rounded down to 6 decimals. |
-| `price.previous` · `price.previous_dollars` | The previous candle's close **in this response**. `null` on the first candle: its predecessor is outside your range. |
-| `volume` | USD volume of every fill leg. See [Volume](#volume). |
-| `taker_volume` | USD volume of the taker side only (each match once). |
-| `trades_count` | Number of fill legs. |
-| `taker_trades_count` | Number of taker-side fills. |
+| `price.mean` | Volume-weighted price: total USD divided by total shares, rounded down to 6 decimals. |
+| `price.previous` | The previous candle's close **in this response**. `null` on the first candle of a response: its predecessor is outside your range. Never `0`. |
+| `volume` | Matched USD volume, each match counted once. See [Volume](#volume). |
+| `trades_count` | Number of taker-side fills (each match once). |
 
 ### A missing candle means no trade
 
@@ -80,7 +77,7 @@ A bucket in which nothing traded has **no candle**. It is not forward-filled and
 
 ### Volume
 
-`volume` sums every fill leg: the taker order's row **and** each maker order's row. It is about **2x the matched volume**, the same basis as the [market volume chart](/api/polymarket/volume-charts). `taker_volume` counts each match once, from the aggressor side. `trades_count` counts legs, not matches.
+`volume` is **matched volume, each match counted once**: the taker order's fill rows only (`volume_basis: "matched_once_taker_legs"`), the same convention as the market volume figures elsewhere. `trades_count` counts those taker-side fills. The maker-side legs are not served. A candle whose minutes held only maker-side legs of the token (the taker side traded the other outcome token) has a price but `volume` `0`.
 
 ## Errors
 

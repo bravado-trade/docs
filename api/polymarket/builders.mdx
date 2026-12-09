@@ -27,7 +27,7 @@ Unknown query parameters, and parameters given twice, are refused with `400`. Th
 | `24h` | the last 24 hours | the current UTC day so far |
 | `7d` | 168 hours | the last 7 UTC days |
 | `30d` | 720 hours | the last 30 UTC days |
-| `all` | not available | everything |
+| `all` | not available | everything (not on `/markets`) |
 
 Each response states the range actually used in `start_time` and `end_time` (end exclusive).
 
@@ -99,7 +99,7 @@ GET https://partner-api.bravadotrade.com/v2/polymarket/builders/{builder_code}/m
 The markets a builder routed volume in, ranked by routed order volume. This route always uses **day** buckets: `window=24h` is the current UTC day so far.
 
 <ParamField path="builder_code" type="string" required>The builder code: `0x` followed by 64 hex characters.</ParamField>
-<ParamField query="window" type="string" default="7d">`24h`, `7d`, `30d` or `all`.</ParamField>
+<ParamField query="window" type="string" default="7d">`24h`, `7d` or `30d`. `all` is refused with `400`: the all-time market ranking of a large builder is too slow to serve interactively.</ParamField>
 <ParamField query="limit" type="integer" default="50">Markets returned, 1–500.</ParamField>
 
 <ResponseField name="builder_code" type="string" required>The builder code.</ResponseField>
@@ -107,10 +107,9 @@ The markets a builder routed volume in, ranked by routed order volume. This rout
 <ResponseField name="window" type="string" required>The window applied.</ResponseField>
 <ResponseField name="start_time · end_time" type="integer" required>The whole-day range, end exclusive.</ResponseField>
 <ResponseField name="total_count" type="integer" required>Markets with routed volume in the window, before `limit`.</ResponseField>
-<ResponseField name="entries" type="array" required>Markets, rank 1 first: `rank`, `condition_id`, `volume_usd`, `builder_fee_usd` (always `null`), `fees_usd`, `trade_count`, `unique_traders` (always `null`).</ResponseField>
+<ResponseField name="entries" type="array" required>Markets, rank 1 first: `rank`, `condition_id`, `volume_usd`, `builder_fee_usd` (always `null`), `fees_usd`, `trade_count`.</ResponseField>
 <ResponseField name="unmapped_volume_usd" type="number" required>Routed volume, in USD, of tokens that do not map to a known market. It is in no entry. `0` when every token maps. Entries plus this value equal the `volume_usd` of the stats route for the same window.</ResponseField>
 <ResponseField name="builder_fee_provenance" type="string" required>Always `not_on_chain`.</ResponseField>
-<ResponseField name="unique_traders_provenance" type="string" required>Always `not_additive_across_days`: a market's distinct traders cannot be added up across days and tokens, so each entry's `unique_traders` is `null`.</ResponseField>
 <ResponseField name="window_basis" type="string" required>Always `day_buckets`.</ResponseField>
 <ResponseField name="venue" type="string" required>Always `polymarket`.</ResponseField>
 <ResponseField name="coverage" type="object" required>As on the stats route.</ResponseField>
@@ -159,7 +158,7 @@ A wallet that routed no order through any builder in the window is a `200` with 
 | Status | Code | Meaning |
 | --- | --- | --- |
 | `400` | `unknown_param` | A query parameter the route does not accept. |
-| `400` | `invalid_param` | A malformed `builder_code`, `wallet`, `window`, `bucket`, `limit`, `start_time` or `end_time`, or a repeated parameter. |
+| `400` | `invalid_param` | A malformed `builder_code`, `wallet`, `window` (including `all` on `/markets`), `bucket`, `limit`, `start_time` or `end_time`, or a repeated parameter. |
 | `400` | `BAD_REQUEST` | Refused by the analytics service: `bucket=hour` with `window=all`, or `end_time` not after `start_time`. |
 | `404` | `NOT_FOUND` | The builder code has never routed a fill (stats, timeseries and markets). |
 | `401` / `403` / `402` / `429` | | Signature, scope, credit allowance, rate limit. |
