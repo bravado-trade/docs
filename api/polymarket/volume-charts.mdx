@@ -67,18 +67,20 @@ GET https://partner-api.bravadotrade.com/v2/polymarket/volume-chart/{condition_i
 <ResponseField name="data" type="array" required>One point per bucket, oldest first: `timestamp`, `total_volume`, `yes_volume` (outcome 0), `no_volume` (outcome 1), `trades_count`. `total_volume = yes_volume + no_volume`.</ResponseField>
 <ResponseField name="venue" type="string" required>Always `polymarket`.</ResponseField>
 <ResponseField name="exchange_scope" type="string" required>Always `ctf_v1_v2`.</ResponseField>
-<ResponseField name="volume_basis" type="string" required>Always `all_fill_legs`. See [Volume basis](#volume-basis).</ResponseField>
+<ResponseField name="volume_basis" type="string" required>Always `matched_taker_legs`. See [Volume basis](#volume-basis).</ResponseField>
 
 ## Volume basis
 
-`volume_basis` tells you what `total_volume` sums. The two charts use different bases.
+`volume_basis` tells you what `total_volume` sums. The two charts sum different things: the wallet chart is one wallet's own fills, the market chart is matched volume of the market.
 
 | `volume_basis` | Chart | What it sums | Matches |
 | --- | --- | --- | --- |
 | `wallet_clob_fills` | Wallet | The wallet's on-chain CLOB fills, in USD. Split, merge, convert and redeem legs are not volume. Neither are legacy FPMM fills. | The wallet's `volume` on the [leaderboard](/api/polymarket/leaderboard) for the same whole buckets. |
-| `all_fill_legs` | Market | Every `OrderFilled` leg of the market's outcome tokens: the taker order's row **and** each maker order's row. | About **2× the matched volume**, because each match is counted once per side. Divide by about 2 for an estimate of matched volume. Do not compare it 1:1 with a venue's "volume" figure. |
+| `matched_taker_legs` | Market | Matched volume, each match counted once: the taker order's row only. The same definition as [candlesticks](/api/polymarket/candlesticks) `volume`. | The sum of the candles' `volume` of both outcomes for the same whole buckets. |
 
-In both charts `trades_count` counts rows, not matches. For the market chart it is the number of fill legs.
+The wallet chart's `trades_count` counts rows (the wallet's own fills), not matches. The market chart's `trades_count` is the number of taker-side fills, so each match counts once.
+
+<Note>**The market chart's basis changed on 2026-12-09.** Until then `volume_basis` was `all_fill_legs` (the taker row and every maker row, about 2x matched volume). It is now `matched_taker_legs`, so market volume is about half of what the same bucket showed before.</Note>
 
 ## Errors
 

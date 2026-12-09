@@ -1,0 +1,172 @@
+---
+title: "Builder analytics"
+sidebarTitle: "/builders"
+description: "Volume, fees and markets of Polymarket builder codes, and the fees a wallet paid through each builder. V2 orders only. The builder's own fee share is not on chain, so it is null with a provenance label."
+---
+
+<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
+
+Four routes on builder codes (the bytes32 code an order carries when a partner routes it). All take your **Data API** credential (`analytics.read`). Each successful response costs **1 API credit**.
+
+- **Venue: Polymarket only.** There is no `venue` parameter.
+- **CTF Exchange V2 orders only** (`coverage.exchange_scope: "ctf_v2"`). **V1 orders carry no builder code**, so V1 fills are not attributed to any builder and are in none of these numbers. ExchangeV3 (combo) fills are not included yet. Every response repeats this in `coverage`.
+- **Predexon-compatible names.** `builder_code`, `window`, `volume_usd`, `trade_count`, `unique_traders`, `unique_markets`, `first_seen_at`, `last_seen_at`, `points[]`, `entries[]`, `breakdown[]` and `total_*` use Predexon's names. The other fields are additions.
+- **`builder_fee_usd` is `null`, on purpose.** The on-chain `fee` of an order is the order's **total** fee (Polymarket's platform fee and the builder's fee together). The builder's own share is computed off chain from its fee rate and paid daily, so it cannot be read from the chain. The field is `null` with `builder_fee_provenance: "not_on_chain"`. Do not read `null` as zero. The same goes for `platform_fee_usd`, `current_taker_bps`, `current_maker_bps` and `fee_rate_history`.
+- **`fees_usd` is the real on-chain number.** It is the sum of the orders' total on-chain fee (`fees_basis: "order_total_on_chain_fee"`).
+- **`volume_usd` is routed order volume.** Each fill leg counts for its own order's builder: the taker order's row for the taker's builder, each maker row for that maker's builder. The volume of all builders adds up to about **2x the matched volume**. `trade_count` counts legs, not matches. `taker_volume_usd` and `taker_trade_count` count the taker-order rows only (each match once).
+- **The zero code `0x00…00` means "no builder".** It is valid on the per-builder routes (`no_builder: true`).
+
+Unknown query parameters, and parameters given twice, are refused with `400`. They are never ignored.
+
+### Windows
+
+`window` is a rolling window made of whole UTC buckets. The newest bucket is the one in progress, so it is partial.
+
+| `window` | Hour buckets | Day buckets |
+| --- | --- | --- |
+| `24h` | the last 24 hours | the current UTC day so far |
+| `7d` | 168 hours | the last 7 UTC days |
+| `30d` | 720 hours | the last 30 UTC days |
+| `all` | not available | everything (not on `/markets`) |
+
+Each response states the range actually used in `start_time` and `end_time` (end exclusive).
+
+## `GET /v2/polymarket/builders/{builder_code}`
+
+```text
+GET https://partner-api.bravadotrade.com/v2/polymarket/builders/{builder_code}?window=7d
+```
+
+Cumulative stats of one builder code. `window=24h` uses hour buckets; the other windows use day buckets.
+
+<ParamField path="builder_code" type="string" required>The builder code: `0x` followed by 64 hex characters.</ParamField>
+<ParamField query="window" type="string" default="7d">`24h`, `7d`, `30d` or `all`.</ParamField>
+
+<ResponseField name="builder_code" type="string" required>The builder code (lowercase `0x`).</ResponseField>
+<ResponseField name="no_builder" type="boolean" required>`true` for the zero code, the "no builder" bucket.</ResponseField>
+<ResponseField name="window" type="string" required>The window applied.</ResponseField>
+<ResponseField name="start_time · end_time" type="integer" required>The whole-bucket range read, unix seconds, end exclusive. For `all`, `start_time` is the start of the UTC day of the builder's first fill, the same on every route.</ResponseField>
+<ResponseField name="volume_usd" type="number" required>Routed order volume in USD.</ResponseField>
+<ResponseField name="trade_count" type="integer" required>Fill legs routed.</ResponseField>
+<ResponseField name="taker_volume_usd" type="number" required>USD volume of the taker-order rows only.</ResponseField>
+<ResponseField name="taker_trade_count" type="integer" required>Taker-order rows.</ResponseField>
+<ResponseField name="fees_usd" type="number" required>The orders' total on-chain fee, in USD.</ResponseField>
+<ResponseField name="builder_fee_usd" type="number" required>Always `null`: the builder's fee share is not on chain.</ResponseField>
+<ResponseField name="platform_fee_usd" type="number" required>Always `null`: the split of `fees_usd` is not on chain.</ResponseField>
+<ResponseField name="builder_fee_provenance" type="string" required>Always `not_on_chain`.</ResponseField>
+<ResponseField name="platform_fee_provenance" type="string" required>Always `not_on_chain`.</ResponseField>
+<ResponseField name="fees_basis" type="string" required>Always `order_total_on_chain_fee`.</ResponseField>
+<ResponseField name="unique_traders" type="integer" required>Distinct wallets that owned a routed order, exact over the window's day buckets. `null` for `window=24h` and `window=all`, and `null` while the count is still being computed (see `unique_counts_provenance`).</ResponseField>
+<ResponseField name="unique_markets" type="integer" required>Distinct markets with routed volume, exact over the window's day buckets. `null` for `window=24h` and `window=all`, and `null` while the count is still being computed.</ResponseField>
+<ResponseField name="unique_counts_provenance" type="string" required>`exact_day_buckets` when the two counts are served. `hour_grain_not_additive` when they are `null` because the window is `24h` (hourly distinct counts cannot be added up to a day). `all_window_not_served` when they are `null` because the window is `all` (the all-time distinct read is too slow to serve; use `30d`). `pending_recompute` when they are `null` because this count is not ready yet: the rest of the answer is complete, the count is being computed, and the same request a few seconds later has it. Never read a pending `null` as zero.</ResponseField>
+<ResponseField name="current_taker_bps · current_maker_bps" type="integer" required>Always `null`: a builder's fee rate is not on chain.</ResponseField>
+<ResponseField name="fee_rate_history" type="array" required>Always `null`: the fee-rate history is not on chain.</ResponseField>
+<ResponseField name="fee_rate_provenance" type="string" required>Always `not_on_chain`.</ResponseField>
+<ResponseField name="first_seen_at · last_seen_at" type="integer" required>The first and last hour in which this builder code routed a fill, unix seconds, over all time.</ResponseField>
+<ResponseField name="seen_at_resolution" type="string" required>Always `hour`.</ResponseField>
+<ResponseField name="venue" type="string" required>Always `polymarket`.</ResponseField>
+<ResponseField name="coverage" type="object" required>`exchange_scope` (`ctf_v2`), `v1_orders` (V1 has no builder field and is excluded), `exchange_v3` (`not_included`) and `volume_basis` (`routed_order_volume`).</ResponseField>
+
+## `GET /v2/polymarket/builders/{builder_code}/timeseries`
+
+```text
+GET https://partner-api.bravadotrade.com/v2/polymarket/builders/{builder_code}/timeseries?window=30d&bucket=day
+```
+
+Volume and fees per bucket. Empty buckets are zeros, and the points of a window add up to the totals of [the stats route](#get-v2polymarketbuildersbuilder_code) for the same window and bucket size.
+
+<ParamField path="builder_code" type="string" required>The builder code: `0x` followed by 64 hex characters.</ParamField>
+<ParamField query="window" type="string" default="30d">`24h`, `7d`, `30d` or `all`.</ParamField>
+<ParamField query="bucket" type="string" default="day">`day` or `hour`. `hour` is not available with `window=all`: that is refused with `400`.</ParamField>
+
+<ResponseField name="builder_code" type="string" required>The builder code.</ResponseField>
+<ResponseField name="no_builder" type="boolean" required>`true` for the zero code.</ResponseField>
+<ResponseField name="window" type="string" required>The window applied.</ResponseField>
+<ResponseField name="bucket" type="string" required>The bucket size applied.</ResponseField>
+<ResponseField name="start_time · end_time" type="integer" required>The whole-bucket range, end exclusive. For `all`, `start_time` is the day of the first fill.</ResponseField>
+<ResponseField name="points" type="array" required>One point per bucket, oldest first: `timestamp` (bucket start), `volume_usd`, `builder_fee_usd` (always `null`), `fees_usd`, `trade_count`, `taker_volume_usd`, `taker_trade_count`.</ResponseField>
+<ResponseField name="builder_fee_provenance" type="string" required>Always `not_on_chain`.</ResponseField>
+<ResponseField name="fees_basis" type="string" required>Always `order_total_on_chain_fee`.</ResponseField>
+<ResponseField name="venue" type="string" required>Always `polymarket`.</ResponseField>
+<ResponseField name="coverage" type="object" required>As on the stats route.</ResponseField>
+
+## `GET /v2/polymarket/builders/{builder_code}/markets`
+
+```text
+GET https://partner-api.bravadotrade.com/v2/polymarket/builders/{builder_code}/markets?window=7d&limit=50
+```
+
+The markets a builder routed volume in, ranked by routed order volume. This route always uses **day** buckets: `window=24h` is the current UTC day so far.
+
+<ParamField path="builder_code" type="string" required>The builder code: `0x` followed by 64 hex characters.</ParamField>
+<ParamField query="window" type="string" default="7d">`24h`, `7d` or `30d`. `all` is refused with `400`: the all-time market ranking of a large builder is too slow to serve interactively.</ParamField>
+<ParamField query="limit" type="integer" default="50">Markets returned, 1–500.</ParamField>
+
+<ResponseField name="builder_code" type="string" required>The builder code.</ResponseField>
+<ResponseField name="no_builder" type="boolean" required>`true` for the zero code.</ResponseField>
+<ResponseField name="window" type="string" required>The window applied.</ResponseField>
+<ResponseField name="start_time · end_time" type="integer" required>The whole-day range, end exclusive.</ResponseField>
+<ResponseField name="total_count" type="integer" required>Markets with routed volume in the window, before `limit`.</ResponseField>
+<ResponseField name="entries" type="array" required>Markets, rank 1 first: `rank`, `condition_id`, `volume_usd`, `builder_fee_usd` (always `null`), `fees_usd`, `trade_count`.</ResponseField>
+<ResponseField name="unmapped_volume_usd" type="number" required>Routed volume, in USD, of tokens that do not map to a known market. It is in no entry. `0` when every token maps. Entries plus this value (both read in one statement) equal the `volume_usd` of the stats route for the same window.</ResponseField>
+<ResponseField name="builder_fee_provenance" type="string" required>Always `not_on_chain`.</ResponseField>
+<ResponseField name="window_basis" type="string" required>Always `day_buckets`.</ResponseField>
+<ResponseField name="venue" type="string" required>Always `polymarket`.</ResponseField>
+<ResponseField name="coverage" type="object" required>As on the stats route.</ResponseField>
+
+## `GET /v2/polymarket/builders/wallet/{wallet}`
+
+```text
+GET https://partner-api.bravadotrade.com/v2/polymarket/builders/wallet/{wallet}?window=30d&limit=50
+```
+
+What one wallet routed through each builder. This route uses **day** buckets: `window=24h` is the current UTC day so far, and `start_time` is floored and `end_time` is ceiled to a UTC day. The breakdown is ranked by `fees_usd`, highest first.
+
+<ParamField path="wallet" type="string" required>Wallet address: `0x` followed by 40 hex characters.</ParamField>
+<ParamField query="window" type="string" default="all">`24h`, `7d`, `30d` or `all`. Ignored if `start_time` or `end_time` is given (then `window` is `custom`).</ParamField>
+<ParamField query="start_time" type="integer">Range start, unix seconds, inclusive. Overrides `window`. Default for a custom range: the beginning of time.</ParamField>
+<ParamField query="end_time" type="integer">Range end, unix seconds, exclusive. Overrides `window`. Default for a custom range: now.</ParamField>
+<ParamField query="builder_code" type="string">Only this builder: `0x` followed by 64 hex characters.</ParamField>
+<ParamField query="limit" type="integer" default="50">Breakdown rows returned, 1–500. The totals cover every builder, not only these rows.</ParamField>
+
+A wallet that routed no order through any builder in the window is a `200` with zero totals and an empty `breakdown`.
+
+<ResponseField name="wallet_address" type="string" required>The wallet (lowercase `0x`).</ResponseField>
+<ResponseField name="window" type="string" required>The window applied, or `custom`.</ResponseField>
+<ResponseField name="start_time · end_time" type="integer" required>The `start_time` and `end_time` you sent. `null` if you sent none.</ResponseField>
+<ResponseField name="bucket_start_time · bucket_end_time" type="integer" required>The whole-day range read. `bucket_start_time` is `null` for `window=all`.</ResponseField>
+<ResponseField name="builder_code" type="string" required>The `builder_code` filter you sent. `null` if none.</ResponseField>
+<ResponseField name="total_builder_fee_usd" type="number" required>Always `null`: the builder fee share is not on chain.</ResponseField>
+<ResponseField name="total_fees_usd" type="number" required>The total on-chain fee, in USD, of the wallet's orders routed through a builder, over every builder of the filter.</ResponseField>
+<ResponseField name="total_volume_usd" type="number" required>Routed order volume in USD, over every builder of the filter.</ResponseField>
+<ResponseField name="total_trade_count" type="integer" required>Fill legs, over every builder of the filter.</ResponseField>
+<ResponseField name="builder_count" type="integer" required>Distinct builders the wallet routed through.</ResponseField>
+<ResponseField name="no_builder_volume_usd" type="number" required>The wallet's V2 volume with no builder code. It is not in the totals or the breakdown.</ResponseField>
+<ResponseField name="no_builder_trade_count" type="integer" required>Fill legs with no builder code.</ResponseField>
+<ResponseField name="breakdown" type="array" required>One row per builder: `builder_code`, `builder_fee_usd` (always `null`), `fees_usd`, `volume_usd`, `trade_count`, `taker_fill_count`, `maker_fill_count`, `current_taker_bps` and `current_maker_bps` (both always `null`).</ResponseField>
+<ResponseField name="builder_fee_provenance" type="string" required>Always `not_on_chain`.</ResponseField>
+<ResponseField name="fees_basis" type="string" required>Always `order_total_on_chain_fee`.</ResponseField>
+<ResponseField name="breakdown_order" type="string" required>Always `fees_usd_desc`.</ResponseField>
+<ResponseField name="window_basis" type="string" required>Always `day_buckets`.</ResponseField>
+<ResponseField name="venue" type="string" required>Always `polymarket`.</ResponseField>
+<ResponseField name="coverage" type="object" required>As on the stats route.</ResponseField>
+
+<Note>Without `builder_code`, this route reads every builder's rows of the window. Over `all` it takes about 0.5 s for a busy wallet, the slowest of the four. Pass `builder_code` or a narrower `window` when you can.</Note>
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| `400` | `unknown_param` | A query parameter the route does not accept. |
+| `400` | `invalid_param` | A malformed `builder_code`, `wallet`, `window` (including `all` on `/markets`), `bucket`, `limit`, `start_time` or `end_time`, or a repeated parameter. |
+| `400` | `BAD_REQUEST` | Refused by the analytics service: `bucket=hour` with `window=all`, or `end_time` not after `start_time`. |
+| `404` | `NOT_FOUND` | The builder code has never routed a fill (stats, timeseries and markets). |
+| `401` / `403` / `402` / `429` | | Signature, scope, credit allowance, rate limit. |
+| `503` | `UNAVAILABLE` | The analytics source is unavailable. Retry. |
+
+Two layers answer a `400`, and their envelopes differ. The API edge sends `{"error": "<message>", "code": "unknown_param" | "invalid_param"}`. The analytics service sends `{"error": "BAD_REQUEST" | "NOT_FOUND" | "UNAVAILABLE", "message": "<message>"}`. Read the typed code from `code` when it is present, otherwise from `error`.
+
+## Related
+
+- [Candlesticks](/api/polymarket/candlesticks): OHLCV candles of a market.
+- [Volume charts](/api/polymarket/volume-charts): market and wallet volume.

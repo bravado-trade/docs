@@ -98,6 +98,8 @@
               "api/polymarket/wallet-identity",
               "api/polymarket/top-holders",
               "api/polymarket/volume-charts",
+              "api/polymarket/candlesticks",
+              "api/polymarket/builders",
               "api/polymarket/smart-activity"
             ]
           },
