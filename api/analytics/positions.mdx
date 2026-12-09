@@ -159,7 +159,7 @@ Money and share fields are exact decimal **strings** with 6 decimal places, comp
 | `current_value` | string or null | `shares` times `current_price`. `null` when the mark is unknown, or when `open_value_source` is `unknown_book_unseeded` (held balance unknown) unless the mark is a resolution price of exactly `0.000000`, in which case the value is a known `"0.000000"` whatever is held. |
 | `realized_pnl` | string or null | Realized PnL in USDC (signed). `null` when `realized_pnl_source` is `not_in_projection`. See [venue semantics](#venue-semantics). |
 | `realized_pnl_source` | string | Where `realized_pnl` comes from. `fifo_fills`: the sum over the position's recorded fills. `not_in_projection`: the positions projection holds no fills for this key (not a claim that the wallet never traded the token), and `realized_pnl` is `null`. Always present. |
-| `unrealized_pnl` | string or null | On **covered** shares only: `min(shares, covered) × (current_price − cost per covered share)`. `null` when the mark or cost is unknown. |
+| `unrealized_pnl` | string or null | On **covered** shares only: `min(shares, covered) × (current_price − cost per covered share)`. `null` when the mark or cost is unknown, including a position none of whose shares has a known cost. |
 | `status` | string | `open` or `closed`. |
 | `last_updated_at` | integer | Unix **milliseconds** of the position's latest economic event. |
 | `mark_source` | string | `resolution`, `quote`, `trade` or `unknown`. |
@@ -186,6 +186,7 @@ Marks are computed **live on every request** (responses are not cached), in this
 - When `realized_pnl_source` is `not_in_projection` (the positions projection holds no fills for the key), `realized_pnl` is `null`: the realized result is unknown here, not zero.
 - `collateral`, `canonical`, `cost_alloc_source`, `cost_alloc_evidence` and `recognized_capital` are `null` when unknown, with a provenance sibling (`collateral_source`, `identity_source`, `recognized_capital_source`). Rows that have not been refreshed since these fields were introduced read as unknown, never as a default.
 - A `canonical: false` position is priced by its catalogued sibling, so its `current_price` and `mark_source` are those of the same market outcome.
+- When the recorded cost would imply an average entry price above 1.00 per covered share (impossible for a binary share), `cost_basis`, `avg_entry_price` and `unrealized_pnl` are `null`: the cost is unknown, not trusted.
 - A position with `shares` of `"0.000000"` has a `current_value` and `unrealized_pnl` of exactly `"0.000000"`: nothing held is worth nothing, which is known.
 
 ### Pagination

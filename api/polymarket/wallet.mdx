@@ -26,7 +26,7 @@ This endpoint takes no query parameters. Any query parameter is refused with `40
 <ResponseField name="user" type="string" required>Wallet address.</ResponseField>
 
 <ResponseField name="metrics.one_day · metrics.seven_day · metrics.thirty_day" type="object" required>
-  The window metric set (see below) for the last 1, 7 and 30 days.
+  The window metric set (see below) for the last 1, 7 and 30 **UTC calendar days ending today**: `one_day` is the current UTC day so far (midnight UTC to now), `seven_day` is today plus the 6 previous UTC days, `thirty_day` is today plus the 29 previous. These are day-aligned, not rolling 24h/168h/720h windows, and every field of a window (PnL, ROI, volume, trades, record, fees) covers the same days. They can differ from the leaderboard's `7d`/`30d` windows, which cover one more calendar day.
 </ResponseField>
 
 <ResponseField name="metrics.all_time" type="object" required>
