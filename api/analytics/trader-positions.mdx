@@ -73,6 +73,44 @@ The `identity_source` row field is described in the position fields table below.
     <ResponseField name="as_of" type="integer">
       Unix seconds of the snapshot the answer was read from. Refreshed every five minutes; a fill newer than `as_of` may not be counted yet.
     </ResponseField>
+
+    <ResponseField name="unbooked_activity.declared_gaps" type="object" required>
+      The Protocol V2 events the book **declares and does not book** for this wallet: wallet-to-wallet position transfers, position migrations the book does not carry through, and module operations the book refused to attribute to an owner. The PnL, positions and tax figures on this response do not include them. Always present; never `null`. One event is one on-chain movement for one affected wallet, so a transfer between two wallets is one event for each of them.
+
+      <Expandable title="declared_gaps fields">
+        <ResponseField name="unbooked_activity.declared_gaps.status" type="string" required>
+          `declared`: the wallet has at least one declared gap. `none`: the source was read and the wallet has none. `unknown`: the disclosure is not computed (Protocol V2 module booking is not live yet) or the source could not be read; the counts are then `null`, and `unknown` is never served as `none`. `not_applicable`: the venue has no Protocol V2 (predict.fun), or the address is not a valid wallet.
+        </ResponseField>
+
+        <ResponseField name="unbooked_activity.declared_gaps.events" type="integer" required>
+          Declared gaps for the wallet. `0` with `none`; `null` unless `status` is `declared` or `none`. A gap a later book run withdraws is no longer counted.
+        </ResponseField>
+
+        <ResponseField name="unbooked_activity.declared_gaps.shares_unknown_events" type="integer" required>
+          Of `events`, those whose share quantity could not be determined. `null` unless `status` is `declared` or `none`.
+        </ResponseField>
+
+        <ResponseField name="unbooked_activity.declared_gaps.kinds" type="object" required>
+          `events` by kind, for example `wallet_to_wallet`, `migration_in_transform_tx`, `migration_delivered_onward`, `module_quarantined`. `{}` with `none`; `null` unless `status` is `declared` or `none`. The kinds sum to `events`. New kinds can be added.
+        </ResponseField>
+
+        <ResponseField name="unbooked_activity.declared_gaps.first_ts" type="integer" required>
+          Unix seconds of the earliest declared event. `null` unless `status` is `declared`.
+        </ResponseField>
+
+        <ResponseField name="unbooked_activity.declared_gaps.last_ts" type="integer" required>
+          Unix seconds of the latest declared event. `null` unless `status` is `declared`.
+        </ResponseField>
+
+        <ResponseField name="unbooked_activity.declared_gaps.reason" type="string">
+          Present with `declared`, `unknown` and `not_applicable`: why.
+        </ResponseField>
+
+        <ResponseField name="unbooked_activity.declared_gaps.as_of" type="integer" required>
+          Unix seconds the figure was computed.
+        </ResponseField>
+      </Expandable>
+    </ResponseField>
   </Expandable>
 </ResponseField>
 
