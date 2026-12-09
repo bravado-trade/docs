@@ -45,7 +45,7 @@ Cumulative stats of one builder code. `window=24h` uses hour buckets; the other 
 <ResponseField name="builder_code" type="string" required>The builder code (lowercase `0x`).</ResponseField>
 <ResponseField name="no_builder" type="boolean" required>`true` for the zero code, the "no builder" bucket.</ResponseField>
 <ResponseField name="window" type="string" required>The window applied.</ResponseField>
-<ResponseField name="start_time · end_time" type="integer" required>The whole-bucket range read, unix seconds, end exclusive. For `all`, `start_time` is the builder's first seen hour.</ResponseField>
+<ResponseField name="start_time · end_time" type="integer" required>The whole-bucket range read, unix seconds, end exclusive. For `all`, `start_time` is the start of the UTC day of the builder's first fill, the same on every route.</ResponseField>
 <ResponseField name="volume_usd" type="number" required>Routed order volume in USD.</ResponseField>
 <ResponseField name="trade_count" type="integer" required>Fill legs routed.</ResponseField>
 <ResponseField name="taker_volume_usd" type="number" required>USD volume of the taker-order rows only.</ResponseField>
@@ -108,7 +108,7 @@ The markets a builder routed volume in, ranked by routed order volume. This rout
 <ResponseField name="start_time · end_time" type="integer" required>The whole-day range, end exclusive.</ResponseField>
 <ResponseField name="total_count" type="integer" required>Markets with routed volume in the window, before `limit`.</ResponseField>
 <ResponseField name="entries" type="array" required>Markets, rank 1 first: `rank`, `condition_id`, `volume_usd`, `builder_fee_usd` (always `null`), `fees_usd`, `trade_count`.</ResponseField>
-<ResponseField name="unmapped_volume_usd" type="number" required>Routed volume, in USD, of tokens that do not map to a known market. It is in no entry. `0` when every token maps. Entries plus this value equal the `volume_usd` of the stats route for the same window.</ResponseField>
+<ResponseField name="unmapped_volume_usd" type="number" required>Routed volume, in USD, of tokens that do not map to a known market. It is in no entry. `0` when every token maps. Entries plus this value (both read in one statement) equal the `volume_usd` of the stats route for the same window.</ResponseField>
 <ResponseField name="builder_fee_provenance" type="string" required>Always `not_on_chain`.</ResponseField>
 <ResponseField name="window_basis" type="string" required>Always `day_buckets`.</ResponseField>
 <ResponseField name="venue" type="string" required>Always `polymarket`.</ResponseField>
@@ -151,7 +151,7 @@ A wallet that routed no order through any builder in the window is a `200` with 
 <ResponseField name="venue" type="string" required>Always `polymarket`.</ResponseField>
 <ResponseField name="coverage" type="object" required>As on the stats route.</ResponseField>
 
-<Note>Without `builder_code`, this route reads every builder's rows of the window. Over `all` it is the slowest of the four. Pass `builder_code` or a narrower `window` when you can.</Note>
+<Note>Without `builder_code`, this route reads every builder's rows of the window. Over `all` it takes about 0.5 s for a busy wallet, the slowest of the four. Pass `builder_code` or a narrower `window` when you can.</Note>
 
 ## Errors
 
