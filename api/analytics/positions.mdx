@@ -2,7 +2,7 @@
 title: "GET /positions: Positions Across All Wallets"
 sidebarTitle: "/positions"
 api: "GET /trader-analytics/positions"
-description: "Position state across every indexed wallet: one wallet, all holders of a market or token, or an incremental state sync. Live marks, honest unknowns, cursor pagination."
+description: "Position state across every indexed wallet: one wallet, all holders of a market or token, or an incremental state sync that also delivers restatements. Live marks, honest unknowns, cursor pagination."
 ---
 
 <Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
@@ -10,8 +10,8 @@ description: "Position state across every indexed wallet: one wallet, all holder
 Returns position **state** across all wallets Bravado indexes, not just one wallet at a time. Use it to answer three questions:
 
 - What does this wallet hold? Pass `wallet`.
-- Who holds this market or token? Pass `market_id`, `condition_id` or `token_id`. Protocol, operator and relayer contracts are left out of holder lists and of the `updated_after` feed (they hold millions of mechanical positions); query one with `wallet` and its rows carry `is_operator: true`.
-- What changed since I last looked? Pass `updated_after` and follow the cursor.
+- Who holds this market or token? Pass `market_id`, `condition_id` or `token_id`. Protocol, operator and relayer contracts are left out of holder lists and of the `updated_after` and `changed_after` feeds (they hold millions of mechanical positions); query one with `wallet` and its rows carry `is_operator: true`.
+- What changed since I last looked? Pass `changed_after` and follow the cursor. This is the complete sync cursor; `updated_after` is on-chain time and misses restatements (see [state sync](#sync-position-state-with-changed_after)).
 
 ```text
 GET https://partner-api.bravadotrade.com/trader-analytics/positions
@@ -24,7 +24,7 @@ The same endpoint is also served on the Polymarket surface at `GET /v2/polymarke
 This endpoint is the canonical, integer-exact positions surface: amounts are computed from integer micro-units, cost basis comes from the position's lot records only (a position with no lot record has a `null` cost, never an estimate), and marks are resolution-aware. The per-wallet [`/traders/{address}/positions`](/api/analytics/trader-positions) endpoints use a different calculation path (floating-point arithmetic, a fills-based cost fallback, and a separate treatment of some accounting-cohort wallets), so their figures can legitimately differ from this endpoint's. Do not expect the two to match to the last digit; use this endpoint as the source of record.
 
 <Warning>
-A request must be **bounded**. Send at least one of `wallet`, `token_id`, `condition_id`, `market_id` or `updated_after`. A request with none of them (for example `status=open` alone) returns `400` with `"code": "unbounded_scan"`.
+A request must be **bounded**. Send at least one of `wallet`, `token_id`, `condition_id`, `market_id`, `updated_after` or `changed_after`. A request with none of them (for example `status=open` alone) returns `400` with `"code": "unbounded_scan"`.
 </Warning>
 
 ### Query parameters
@@ -50,7 +50,7 @@ A request must be **bounded**. Send at least one of `wallet`, `token_id`, `condi
 </ParamField>
 
 <ParamField query="status" type="string">
-  `open` or `closed`. With `status=open` and no `updated_after`, open positions are listed only if their `current_value` is known and at least $1, or their `current_value` is unknown (the mark is unknown, or the held balance is unknown, `open_value_source` = `unknown_book_unseeded`, and the mark does not fix the value at 0). An unknown value is never dropped as worthless; a known value of `0.000000`, such as a resolved-losing position, is dropped. This is the same rule the `active_positions` count on the [trader profile](/api/analytics/trader) uses, but that count is a snapshot (see `active_positions` on the trader profile), so the two can differ by trades since the snapshot.
+  `open` or `closed`. With `status=open` and neither `updated_after` nor `changed_after`, open positions are listed only if their `current_value` is known and at least $1, or their `current_value` is unknown (the mark is unknown, or the held balance is unknown, `open_value_source` = `unknown_book_unseeded`, and the mark does not fix the value at 0). An unknown value is never dropped as worthless; a known value of `0.000000`, such as a resolved-losing position, is dropped. This is the same rule the `active_positions` count on the [trader profile](/api/analytics/trader) uses, but that count is a snapshot (see `active_positions` on the trader profile), so the two can differ by trades since the snapshot.
 </ParamField>
 
 <ParamField query="min_timestamp" type="integer">
@@ -74,7 +74,11 @@ A request must be **bounded**. Send at least one of `wallet`, `token_id`, `condi
 </ParamField>
 
 <ParamField query="updated_after" type="integer">
-  Unix **milliseconds**, exclusive. Returns positions whose state changed after this time. See [state sync](#sync-position-state-with-updated_after).
+  Unix **milliseconds**, exclusive. Returns positions whose latest **on-chain** event is after this time. It is **not** a complete sync cursor: a restatement or tombstone changes a position's served row without a new on-chain event and never advances it. Use `changed_after` to sync. Cannot be combined with `changed_after` (`400`, `"code": "conflicting_parameters"`). See [state sync](#sync-position-state-with-changed_after).
+</ParamField>
+
+<ParamField query="changed_after" type="integer">
+  Unix **milliseconds**, exclusive. Returns every position whose served state received a new version after this change time, including restatements and tombstones. Each row carries `changed_at`, and the response carries `changed_horizon`. Rows are withheld until they are committed (see `changed_horizon`). `wallet`, `token_id`, `condition_id` and `market_id` act as filters on this feed. Cannot be combined with `updated_after` (`400`, `"code": "conflicting_parameters"`). A malformed value returns `400` with `"code": "invalid_changed_after"`. See [state sync](#sync-position-state-with-changed_after).
 </ParamField>
 
 <ParamField query="include_uncatalogued" type="boolean" default="false">
@@ -98,6 +102,8 @@ A request must be **bounded**. Send at least one of `wallet`, `token_id`, `condi
 <ResponseField name="served_at" type="integer" required>Unix milliseconds at which the live marks were read.</ResponseField>
 <ResponseField name="unpriced_positions" type="integer" required>Open positions with an unknown mark among the rows this response covered.</ResponseField>
 <ResponseField name="uncatalogued_count" type="integer" required>Open positions, among the rows this response covered, whose token is not in the market catalogue and has no mark. A subset of `unpriced_positions`. Counted whether or not `include_uncatalogued` lists them.</ResponseField>
+<ResponseField name="changed_horizon" type="integer">Unix milliseconds. Present **only** on `changed_after` responses. Rows changed after this time are not served yet, so a client that keeps the largest `changed_at` it received and calls again with `changed_after` set to it misses nothing and needs no overlap window.</ResponseField>
+<ResponseField name="changed_at" type="integer">Unix milliseconds, on **each row of `data`**. Present **only** on `changed_after` responses; the key is absent otherwise. The time Bravado recorded the new version of this position, which is unrelated to on-chain time and independent of `last_updated_at`.</ResponseField>
 
 ```json Response (a live call with wallet and status=open, first of 215 rows shown)
 {
@@ -161,7 +167,8 @@ Money and share fields are exact decimal **strings** with 6 decimal places, comp
 | `realized_pnl_source` | string | Where `realized_pnl` comes from. `fifo_fills`: the sum over the position's recorded fills. `not_in_projection`: the positions projection holds no fills for this key (not a claim that the wallet never traded the token), and `realized_pnl` is `null`. Always present. |
 | `unrealized_pnl` | string or null | On **covered** shares only: `min(shares, covered) × (current_price − cost per covered share)`. `null` when the mark or cost is unknown, including a position none of whose shares has a known cost. |
 | `status` | string | `open` or `closed`. |
-| `last_updated_at` | integer | Unix **milliseconds** of the position's latest economic event. |
+| `last_updated_at` | integer | Unix **milliseconds** of the position's latest **on-chain** economic event. A restatement does not change it. Do not use it to order versions of one position; use `changed_at`. |
+| `changed_at` | integer | Unix **milliseconds** the position's served state last changed (when Bravado recorded this version). **Only** on `changed_after` responses; absent otherwise. |
 | `mark_source` | string | `resolution`, `quote`, `trade` or `unknown`. |
 | `mark_ts` | integer or null | Unix seconds of the quote or trade the mark rests on. `null` for `resolution` and `unknown`. |
 | `open_value_source` | string | `book`, `fifo_lot` or `unknown_book_unseeded`. |
@@ -199,19 +206,24 @@ Results are paged with an opaque keyset `cursor`. Do not parse or construct it.
 
 - Follow `next_cursor` until it is `null`. A page can hold fewer than `limit` rows while `next_cursor` is still non-null, for example when a value floor discards many candidates.
 - Send the same filters on every page. Changing `limit` between pages is allowed.
-- Row order is the query's key order, not value order: by token then wallet for market and token queries, by token for a wallet query, and by `last_updated_at` for `updated_after`. Sort client-side if you need ranking by value.
+- Row order is the query's key order, not value order: by token then wallet for market and token queries, by token for a wallet query, by `last_updated_at` for `updated_after`, and by `changed_at` for `changed_after`. Sort client-side if you need ranking by value.
 
-### Sync position state with `updated_after`
+### Sync position state with `changed_after`
 
-Use `updated_after` to keep a local copy of position **state** current.
+Use `changed_after` to keep a local copy of position **state** current, including positions Bravado restated.
 
-1. Start from `updated_after=0`, or from the time you last finished a sync.
-2. Page with `cursor` until `next_cursor` is `null`. Each position appears **once**, at its latest state, even if it changed several times since your last sync.
-3. Remember the largest `last_updated_at` you received. For the next sync, use that value **minus a safety margin** (for example 15 minutes) as `updated_after`, and apply rows idempotently by `(wallet, token_id)`, keeping the row with the greater `last_updated_at`.
+1. Bootstrap with `changed_after=0` and page with `cursor` until `next_cursor` is `null`. This enumerates the whole feed (every indexed position), so it is large: use `limit=1000` and persist progress.
+2. Store the largest `changed_at` among all rows you received.
+3. Poll with `changed_after=<that value>`. No overlap window is needed: rows are withheld until they are committed (`changed_horizon` shows the cut-off), so nothing can appear behind a `changed_at` you have already seen.
+4. Apply rows idempotently by `(wallet, token_id)`, keeping the row with the greater `changed_at`. Two rows for one key with the same `changed_at` are the same version. Never compare `last_updated_at`.
 
-`last_updated_at` is the on-chain time of the position's latest event, not the time the row became visible to the API. A row for a slightly older block can therefore appear after you have already seen a newer one; the overlap makes that harmless, and the idempotent apply makes the re-read free.
+The feed is **at-least-once**: a row can be delivered twice (for example after a writer retry), and a position can appear again on a later page. The idempotent apply makes that free. A position restated or closed out without a new on-chain event is delivered with its new state, a restated `last_updated_at` that may be **older** than rows you already hold, and a new `changed_at`.
 
-`updated_after` syncs state, not prices. A position row changes only when the wallet's position changes on-chain. `current_price`, `current_value` and `unrealized_pnl` are always as of `served_at`; to re-price positions you already hold, query them again with `token_id` (all holders of that token) or `wallet`. The change feed does not drop positions that decay to dust, so `status=open` admission is not applied on this axis.
+`updated_after` and `last_updated_at` are **on-chain event time**. They are not a complete sync cursor: a restatement never advances `last_updated_at`, so an `updated_after` client never receives it, and the "keep the greater `last_updated_at`" rule would reject it. `updated_after` stays available for reading positions by on-chain activity time.
+
+`changed_after` syncs state, not prices. `current_price`, `current_value` and `unrealized_pnl` are always as of `served_at`; to re-price positions you already hold, query them again with `token_id` or `wallet`. The feed does not drop positions that decay to dust, so `status=open` admission is not applied on this axis.
+
+If the change feed is not available yet, the request returns `503` with `"code": "feed_not_ready"`; retry later.
 
 ### Venue semantics
 
@@ -235,9 +247,11 @@ Errors return `{"error": "...", "code": "..."}`.
 
 | Status | `code` | Meaning |
 |---|---|---|
-| 400 | `unbounded_scan` | None of `wallet`, `token_id`, `condition_id`, `market_id`, `updated_after` was sent. |
+| 400 | `unbounded_scan` | None of `wallet`, `token_id`, `condition_id`, `market_id`, `updated_after`, `changed_after` was sent. |
+| 400 | `conflicting_parameters` | `changed_after` and `updated_after` were both sent. |
+| 503 | `feed_not_ready` | The `changed_after` change feed is not available yet. Retry later. |
 | 400 | `invalid_include_uncatalogued` | `include_uncatalogued` was not `true` or `false`. |
-| 400 | `invalid_wallet`, `invalid_token_id`, `invalid_condition_id`, `invalid_market_id`, `invalid_status`, `invalid_limit`, `invalid_min_position_value`, `invalid_min_timestamp`, `invalid_max_timestamp`, `invalid_min_block`, `invalid_max_block`, `invalid_updated_after`, `invalid_range` | A parameter failed validation. `invalid_range` means a `min_*` bound is greater than its `max_*` bound. |
+| 400 | `invalid_wallet`, `invalid_token_id`, `invalid_condition_id`, `invalid_market_id`, `invalid_status`, `invalid_limit`, `invalid_min_position_value`, `invalid_min_timestamp`, `invalid_max_timestamp`, `invalid_min_block`, `invalid_max_block`, `invalid_updated_after`, `invalid_changed_after`, `invalid_range` | A parameter failed validation. `invalid_range` means a `min_*` bound is greater than its `max_*` bound. |
 | 400 | `unknown_parameter`, `duplicate_parameter` | An unsupported or repeated parameter. |
 | 400 | `invalid_cursor`, `cursor_mismatch` | The cursor is malformed, or was issued for different filters or ordering. |
 | 400 / 501 | `venue_not_captured` | Unknown venue (400) or `kalshi` (501). |
@@ -263,7 +277,7 @@ curl "https://partner-api.bravadotrade.com/trader-analytics/positions?wallet=0x1
 ```
 
 ```bash State sync
-curl "https://partner-api.bravadotrade.com/trader-analytics/positions?updated_after=1780000000000&limit=1000" \
+curl "https://partner-api.bravadotrade.com/trader-analytics/positions?changed_after=1780000000000&limit=1000" \
   -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
   -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
   -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>"
