@@ -97,6 +97,7 @@
               "api/polymarket/wallets-identities",
               "api/polymarket/wallet-identity",
               "api/polymarket/top-holders",
+              "api/polymarket/trades",
               "api/polymarket/volume-charts",
               "api/polymarket/smart-activity"
             ]
