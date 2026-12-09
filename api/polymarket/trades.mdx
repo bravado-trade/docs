@@ -1,7 +1,7 @@
 ---
 title: "Trades"
 sidebarTitle: "/trades"
-description: "The Polymarket V2 fill tape: every order fill in a time window of up to 31 days, filterable by up to 100 wallets, market, builder code, side, role and size. Predexon-compatible shape; unknown labels are null with a provenance flag."
+description: "The Polymarket V2 fill tape: every CTF Exchange V2 order fill in a time window of up to 31 days, filterable by up to 100 wallets, market, builder code, side, role and size. Predexon-compatible shape; unknown labels are null with a provenance flag."
 ---
 
 <Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
@@ -9,9 +9,9 @@ description: "The Polymarket V2 fill tape: every order fill in a time window of 
 Lists order fills of the Polymarket V2 exchanges, newest first. Every request needs a time window of at most 31 days (`start_time` and `end_time`). The route takes your **Data API** credential (`analytics.read`).
 
 - **Venue: Polymarket only.** There is no `venue` parameter.
-- **Exchange scope: CTF Exchange V2 and NegRisk CTF Exchange V2** (`exchange_scope: "ctf_v2"` on every response). Fills before the V2 exchanges (V1 history) and ExchangeV3 (combo) orders are **not** served. The `coverage` object says where the data starts and whether your window is fully inside it.
+- **Exchange scope: CTF Exchange V2 and NegRisk CTF Exchange V2** (`exchange_scope: "ctf_v2"` on every response). Fills before the V2 exchanges (V1 history) and **every ExchangeV3 fill (`0xe3333700ca9d93003f00f0f71f8515005f6c00aa`, all modules, including its ordinary Binary and NegRisk market trades) are not served**. Measured 2026-12-06: ExchangeV3 modules 1 and 2 carried 2.52 million fills against 0.90 million on the V2 exchanges that this page serves, so this page is **not** a wallet's complete trading history. `coverage.combo` is `false` for the whole of ExchangeV3. The `coverage` object says where the data starts and whether your window is fully inside it.
 - **One row is one order's fill.** A match between one taker and several makers has one row per order: one `taker` row for the aggressor and one `maker` row for each resting order. `wallet` owns the order of that row, `side` is that wallet's own side, and `taker` is always the real taker address.
-- **A wallet's whole history is `addresses=<wallet>`.** The filter matches the wallet's own orders, as a maker and as a taker. The counterparty's rows are separate rows under its own address.
+- **`addresses=<wallet>` returns the wallet's V2-exchange fills.** The filter matches the wallet's own orders, as a maker and as a taker, on CTF Exchange V2 and NegRisk CTF Exchange V2 only. The counterparty's rows are separate rows under its own address.
 
 ## `GET /v2/polymarket/trades`
 
@@ -42,7 +42,7 @@ Unknown query parameters, and parameters given twice, are refused with `400`. Th
 <ResponseField name="pagination" type="object" required>`limit`, `count`, `has_more` (boolean) and `pagination_key` (string, `null` on the last page).</ResponseField>
 <ResponseField name="venue" type="string" required>Always `polymarket`.</ResponseField>
 <ResponseField name="exchange_scope" type="string" required>Always `ctf_v2`.</ResponseField>
-<ResponseField name="coverage" type="object" required>`from` (unix seconds of the first V2 fill held, `null` if there is none), `complete` (`true` when your `start_time` is at or after `from`; it says nothing about the end of the window, and is `false` when `from` is `null`), `v1_history` (always `false`) and `combo` (always `false`).</ResponseField>
+<ResponseField name="coverage" type="object" required>`from` (unix seconds of the first V2 fill held, `null` if there is none), `complete` (`true` when your `start_time` is at or after `from`; it says nothing about the end of the window, and is `false` when `from` is `null`), `v1_history` (always `false`) and `combo` (always `false`: ExchangeV3, all modules, is not served).</ResponseField>
 <ResponseField name="start_time" type="integer" required>The requested window start.</ResponseField>
 <ResponseField name="end_time" type="integer" required>The requested window end.</ResponseField>
 <ResponseField name="served_at" type="integer" required>Unix seconds when the response was built.</ResponseField>
