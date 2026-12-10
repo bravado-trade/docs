@@ -1,61 +1,139 @@
 ---
-title: "GET /entity/{owner}: Multi-Wallet Entity Rollup"
+title: "Entity rollup"
 sidebarTitle: "/entity/{owner}"
-api: "GET /trader-analytics/entity/{owner}"
-description: "Aggregates R5/R6/R7 metrics across all controlled wallets registered under a beneficial owner."
+description: "Aggregate a controlling owner's entire wallet set into one PMWAS §20 statement — R5/R6/R7 and the R8 reconciliation certificate, netted across wallets under §16."
+icon: "sitemap"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+Resolves every trading wallet controlled by an owner and aggregates them into one PMWAS §20 rollup: the R5 realized summary, R6 fee breakdown and R7 performance metrics, plus the R8 reconciliation certificate, with §16 inter-wallet netting applied across the set. Use it when a single beneficial owner trades through several wallets and you want one consolidated statement rather than a per-wallet read.
 
 <Warning>
-Statements are precomputed for a set of wallets. For any other wallet this endpoint returns `404` with `"code": "STATEMENT_NOT_AVAILABLE"`, and retrying will not change the answer. For realized, unrealized and overall PnL of any wallet, including open positions that were never closed, use [`GET /traders/{address}`](/api/analytics/trader).
+  Entity rollups cover a **mapped** set of member wallets — the service never infers arbitrary wallet clusters. If no statement is computed for the entity, this returns `404 STATEMENT_NOT_AVAILABLE`. Entity rollups exist on **Polymarket only**; predict.fun has no PMWAS statements.
 </Warning>
 
-
-Returns a multi-wallet entity rollup for a beneficial owner, aggregating R5, R6, and R7 metrics across all controlled wallets registered under the owner identifier.
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/trader-analytics/entity/{owner}
+https://partner-api.bravadotrade.com/trader-analytics
 ```
 
-### Path Parameters
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-<ParamField path="owner" type="string" required>
-  Beneficial owner identifier. Contact Bravado to register a multi-wallet entity and obtain an owner ID.
-</ParamField>
+## Request
 
-### Response
+| Method & path | Description |
+| --- | --- |
+| `GET /entity/{owner}` | Multi-wallet entity rollup (Polymarket only) |
 
-Response structure mirrors [`/metrics`](/api/analytics/trader-metrics) but aggregates figures across all member wallets. The `member_wallets` array lists the addresses included.
+## Parameters
 
-Returns `503` with `{"available": false}` when data is not yet available for any member wallet.
+### Path
 
-### Example
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `owner` | string | Yes | The owner's wallet as `0x` + 40 hex (case-insensitive; `0x` optional). The service resolves the full controlled-wallet set from it; the set must already be mapped for the entity to exist. |
+
+No query parameters.
+
+## Request example
 
 <CodeGroup>
 
 ```bash cURL
-curl https://partner-api.bravadotrade.com/trader-analytics/entity/owner_01HXYZ \
+curl "https://partner-api.bravadotrade.com/trader-analytics/entity/0x821dab0565ebf5b327f51db06223fdcfe01acf16" \
   -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
   -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
   -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>"
 ```
 
-```json Response (abbreviated)
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const res = await bravadoFetch(
+  "https://partner-api.bravadotrade.com/trader-analytics/entity/0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+);
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/trader-analytics/entity/0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+```json
 {
-  "owner": "owner_01HXYZ",
+  "owner": "0x821dab0565ebf5b327f51db06223fdcfe01acf16",
   "member_wallets": [
-    "0xabc...",
-    "0x999..."
+    "0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+    "0x9991fe8d5a0d5b0e1a2b3c4d5e6f708192a3b4c5"
   ],
+  "r5": { "realized_pnl_uusdc": "22100000000" },
+  "r6": { "fees_uusdc": "480000000" },
   "r7": {
     "nav_uusdc": "9800000000",
     "trading_pnl_uusdc": "22100000000",
     "roi": "0.4210",
     "twr": "0.4580",
     "win_rate": "0.6612"
+  },
+  "reconciliation_certificate": {
+    "I1": "0", "I2": "0", "I3": "0", "I4": "0", "all_zero": true
   }
 }
 ```
 
-</CodeGroup>
+### Response fields
+
+Amounts are exact integers in micro-units (`_uusdc` micro-USDC) served as decimal **strings**; aggregated over the member wallets with §16 inter-wallet netting.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `owner` | string | The owner wallet, normalised to lowercase `0x`. |
+| `member_wallets` | array | Every wallet included in the rollup. |
+| `r5` | object | Aggregated realized-PnL summary across members. |
+| `r6` | object | Aggregated fee breakdown by role across members. |
+| `r7` | object | Aggregated performance metrics: `nav_uusdc`, `trading_pnl_uusdc`, `roi`, `twr`, `win_rate`. |
+| `reconciliation_certificate` | object | The entity-level R8 certificate (I1–I4 + `all_zero`). See [`/reconciliation`](/api/analytics/trader-reconciliation). |
+
+<Note>
+  The rollup mirrors the per-wallet [`/metrics`](/api/analytics/trader-metrics) shape (R5/R6/R7 + R8), with figures summed across `member_wallets` rather than one wallet.
+</Note>
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or venue not enabled. |
+| 404 | `STATEMENT_NOT_AVAILABLE` | No statement computed for a member wallet (upstream `503 {available:false}`, mapped to a 4xx). Retrying will not create it. |
+| 429 | `RATE_LIMITED` | Per-key analytics rate bucket exceeded — honour `Retry-After`. |
+| 503 | — | A genuine analytics data-source outage. Retry shortly. |
+| 504 | `UPSTREAM_TIMEOUT` | The analytics service did not answer in time; retryable. |
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Performance metrics" icon="gauge" href="/api/analytics/trader-metrics">
+    The single-wallet R5–R8 metrics this rollup aggregates.
+  </Card>
+  <Card title="Full statement" icon="file-invoice" href="/api/analytics/trader-statements">
+    The complete R1–R8 statement for one wallet.
+  </Card>
+  <Card title="Reconciliation certificate" icon="scale-balanced" href="/api/analytics/trader-reconciliation">
+    The R8 certificate at the wallet level.
+  </Card>
+  <Card title="Trader profile" icon="user" href="/api/analytics/trader">
+    Headline PnL for any single wallet.
+  </Card>
+</CardGroup>

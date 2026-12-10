@@ -1,53 +1,88 @@
 ---
-title: "GET /v2/data/combos/{combo_id}: Combo Detail"
+title: "Combo detail"
 sidebarTitle: "/combos/{combo_id}"
-api: "GET /v2/data/combos/{combo_id}"
-description: "One combo in full: its legs, its distinct underlying markets and its 50 most recent settlements."
+description: "One combo in full: its legs with market metadata, its resolution and settlement, its aggregate activity, and its 50 most recent settlements."
+icon: "box"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
+Everything about one combo in a single call: the combo summary (legs, resolution, settlement and activity, identical to a row of [`/combos`](/api/combos-data/list)), the distinct underlying markets its legs point at, and its 50 most recent settlements.
+
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/v2/data/combos/{combo_id}
+https://partner-api.bravadotrade.com/v2/data
 ```
 
-### Path Parameters
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-<ParamField path="combo_id" type="string" required>
-  The combo's condition id: bytes31 (`0x` plus 62 hex characters) or the 32-byte wire form padded with `00`.
-</ParamField>
+## Request
 
-### Response
+| Method & path | Description |
+| --- | --- |
+| `GET /combos/{combo_id}` | One combo in full |
 
-<ResponseField name="combo" type="object">
-  The same object as one row of [`GET /v2/data/combos`](/api/combos-data/list#response).
-</ResponseField>
+## Parameters
 
-<ResponseField name="markets" type="array">
-  The combo's distinct underlying markets, as leg objects. A market that appears in several legs is listed once.
-</ResponseField>
+### Path
 
-<ResponseField name="recent_trades" type="array">
-  The 50 most recent settlements (taker fills), as [ComboTrade](/api/combos-data/trades#response) objects. For the full history page through `GET /v2/data/combos/trades?combo_id=`.
-</ResponseField>
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `combo_id` | string | Yes | The combo's V2 condition id: `bytes31` (`0x` + 62 hex), or the 32-byte wire form padded with `00`. |
 
-<ResponseExample>
+No query parameters.
 
-```json 200
+## Request example
+
+<CodeGroup>
+
+```bash cURL
+curl "https://partner-api.bravadotrade.com/v2/data/combos/0x03a1c9f0a2b4d6e8fa0c2e4a6c8e0a2c4e6a8c0e2a4c6e8a0c2e4a6c8e9f" \
+  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
+  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
+  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>"
+```
+
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const res = await bravadoFetch(
+  "https://partner-api.bravadotrade.com/v2/data/combos/0x03a1c9f0a2b4d6e8fa0c2e4a6c8e0a2c4e6a8c0e2a4c6e8a0c2e4a6c8e9f",
+);
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/v2/data/combos/0x03a1c9f0a2b4d6e8fa0c2e4a6c8e0a2c4e6a8c0e2a4c6e8a0c2e4a6c8e9f",
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+The values below are illustrative.
+
+```json
 {
   "combo": {
-    "combo_id": "0x03a1...9f",
-    "combo_condition_id": "0x03a1...9f00",
-    "yes_position_id": "1234...00",
-    "no_position_id": "1234...01",
+    "combo_id": "0x03a1c9f0a2b4d6e8fa0c2e4a6c8e0a2c4e6a8c0e2a4c6e8a0c2e4a6c8e9f",
+    "combo_condition_id": "0x03a1c9f0a2b4d6e8fa0c2e4a6c8e0a2c4e6a8c0e2a4c6e8a0c2e4a6c8e9f00",
+    "yes_position_id": "12340000000000000000000000000000000000000000000000000000000000",
+    "no_position_id": "12340000000000000000000000000000000000000000000000000000000001",
     "venue": "polymarket",
-    "leg_count": 3,
+    "leg_count": 2,
     "legs": [
       {
         "leg_index": 0,
-        "position_id": "56780000...",
-        "condition_id": "0x01b2...00",
-        "gamma_condition_id": "0x9c3d...",
+        "position_id": "56780000000000000000000000000000000000000000000000000000000000",
+        "condition_id": "0x01b2000000000000000000000000000000000000000000000000000000000000",
+        "gamma_condition_id": "0x9c3d000000000000000000000000000000000000000000000000000000000000",
         "outcome_index": 0,
         "outcome": "Yes",
         "question": "Will the Lakers win on Sunday?",
@@ -56,40 +91,12 @@ GET https://partner-api.bravadotrade.com/v2/data/combos/{combo_id}
         "event_slug": "nba-sunday",
         "event_title": "NBA Sunday",
         "payout_fraction": "1"
-      },
-      {
-        "leg_index": 1,
-        "position_id": "56781111...",
-        "condition_id": "0x02c4...00",
-        "gamma_condition_id": "0x7a11...",
-        "outcome_index": 0,
-        "outcome": "Yes",
-        "question": "Will the Celtics win on Sunday?",
-        "slug": "celtics-win-sunday",
-        "market_id": "4058841",
-        "event_slug": "nba-sunday",
-        "event_title": "NBA Sunday",
-        "payout_fraction": "1"
-      },
-      {
-        "leg_index": 2,
-        "position_id": "56782222...",
-        "condition_id": "0x03d6...00",
-        "gamma_condition_id": "0x5e90...",
-        "outcome_index": 0,
-        "outcome": "No",
-        "question": "Will the Knicks win on Sunday?",
-        "slug": "knicks-win-sunday",
-        "market_id": "4058842",
-        "event_slug": "nba-sunday",
-        "event_title": "NBA Sunday",
-        "payout_fraction": "1"
       }
     ],
     "resolution": "win",
     "yes_settlement": "1",
     "resolved_at": "2026-10-20T03:10:00.000Z",
-    "legs_resolved": 3,
+    "legs_resolved": 2,
     "prepared_at": "2026-10-18T14:02:11.000Z",
     "first_trade_at": "2026-10-18T14:03:40.000Z",
     "last_trade_at": "2026-10-19T09:12:05.000Z",
@@ -102,9 +109,9 @@ GET https://partner-api.bravadotrade.com/v2/data/combos/{combo_id}
   "markets": [
     {
       "leg_index": 0,
-      "position_id": "56780000...",
-      "condition_id": "0x01b2...00",
-      "gamma_condition_id": "0x9c3d...",
+      "position_id": "56780000000000000000000000000000000000000000000000000000000000",
+      "condition_id": "0x01b2000000000000000000000000000000000000000000000000000000000000",
+      "gamma_condition_id": "0x9c3d000000000000000000000000000000000000000000000000000000000000",
       "outcome_index": 0,
       "outcome": "Yes",
       "question": "Will the Lakers win on Sunday?",
@@ -113,130 +120,73 @@ GET https://partner-api.bravadotrade.com/v2/data/combos/{combo_id}
       "event_slug": "nba-sunday",
       "event_title": "NBA Sunday",
       "payout_fraction": "1"
-    },
-    {
-      "leg_index": 1,
-      "position_id": "56781111...",
-      "condition_id": "0x02c4...00",
-      "gamma_condition_id": "0x7a11...",
-      "outcome_index": 0,
-      "outcome": "Yes",
-      "question": "Will the Celtics win on Sunday?",
-      "slug": "celtics-win-sunday",
-      "market_id": "4058841",
-      "event_slug": "nba-sunday",
-      "event_title": "NBA Sunday",
-      "payout_fraction": "1"
-    },
-    {
-      "leg_index": 2,
-      "position_id": "56782222...",
-      "condition_id": "0x03d6...00",
-      "gamma_condition_id": "0x5e90...",
-      "outcome_index": 0,
-      "outcome": "No",
-      "question": "Will the Knicks win on Sunday?",
-      "slug": "knicks-win-sunday",
-      "market_id": "4058842",
-      "event_slug": "nba-sunday",
-      "event_title": "NBA Sunday",
-      "payout_fraction": "1"
     }
   ],
   "recent_trades": [
     {
-      "trade_id": "0x7f1e...c0:3",
-      "tx_hash": "0x7f1e...c0",
-      "log_index": 3,
-      "block_number": 95620114,
-      "timestamp": 1792436405000,
-      "block_time": "2026-10-19T09:00:05.000Z",
+      "trade_id": "0xabc...def:17",
+      "tx_hash": "0xabc...def",
+      "log_index": 17,
+      "block_number": 61234567,
+      "timestamp": 1760864525000,
+      "block_time": "2026-10-19T09:12:05.000Z",
       "venue": "polymarket",
-      "combo_id": "0x03a1...9f",
-      "wallet": "0xabc123...def456",
-      "counterparty": "0xe333...00Aa",
+      "combo_id": "0x03a1c9f0a2b4d6e8fa0c2e4a6c8e0a2c4e6a8c0e2a4c6e8a0c2e4a6c8e9f",
+      "wallet": "0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+      "counterparty": "0x4bfb41d5b3570defd03c39a9a4d8de6bd8b8982e",
       "role": "taker",
       "side": "BUY",
       "outcome_index": 0,
       "outcome": "YES",
-      "leg_count": 3,
-      "legs": [
-        {
-          "leg_index": 0,
-          "position_id": "56780000...",
-          "condition_id": "0x01b2...00",
-          "gamma_condition_id": "0x9c3d...",
-          "outcome_index": 0,
-          "outcome": "Yes",
-          "question": "Will the Lakers win on Sunday?",
-          "slug": "lakers-win-sunday",
-          "market_id": "4058840",
-          "event_slug": "nba-sunday",
-          "event_title": "NBA Sunday",
-          "payout_fraction": "1"
-        },
-        {
-          "leg_index": 1,
-          "position_id": "56781111...",
-          "condition_id": "0x02c4...00",
-          "gamma_condition_id": "0x7a11...",
-          "outcome_index": 0,
-          "outcome": "Yes",
-          "question": "Will the Celtics win on Sunday?",
-          "slug": "celtics-win-sunday",
-          "market_id": "4058841",
-          "event_slug": "nba-sunday",
-          "event_title": "NBA Sunday",
-          "payout_fraction": "1"
-        },
-        {
-          "leg_index": 2,
-          "position_id": "56782222...",
-          "condition_id": "0x03d6...00",
-          "gamma_condition_id": "0x5e90...",
-          "outcome_index": 0,
-          "outcome": "No",
-          "question": "Will the Knicks win on Sunday?",
-          "slug": "knicks-win-sunday",
-          "market_id": "4058842",
-          "event_slug": "nba-sunday",
-          "event_title": "NBA Sunday",
-          "payout_fraction": "1"
-        }
-      ],
+      "leg_count": 2,
+      "legs": [],
       "price": "0.14000000",
-      "shares": "100.000000",
-      "notional": "14.000000",
-      "fee": "0.060200",
-      "max_payout": "100.000000",
+      "shares": "500.000000",
+      "notional": "70.000000",
+      "fee": "0.140000",
+      "max_payout": "500.000000",
       "status": "win",
-      "realized_pnl": "86.000000",
+      "realized_pnl": "430.000000",
       "builder": null
     }
   ]
 }
 ```
 
-</ResponseExample>
+### Response fields
 
-### Errors
+| Field | Type | Description |
+| --- | --- | --- |
+| `combo` | object | The combo summary — identical to a [`/combos`](/api/combos-data/list#response-fields) row. |
+| `markets` | array | The distinct underlying markets of the combo's legs, each a leg object. |
+| `recent_trades` | array | The 50 most recent settlements (taker fills), newest first — each a trade object. |
 
-| Status | When |
-| --- | --- |
-| `400 Bad Request` | `INVALID_COMBO_ID`: not a bytes31 or padded 32-byte hex id |
-| `401 Unauthorized` | Missing or invalid HMAC credentials, or not a Data API key |
-| `404 Not Found` | `COMBO_NOT_FOUND`: well-formed id that has not been indexed |
-| `429 Too Many Requests` | Rate limit exceeded, see `Retry-After` header |
+`combo` carries the same fields as a `/combos` row (see [List combos](/api/combos-data/list#response-fields)); `markets[]` the same fields as a `legs[]` entry there; and `recent_trades[]` the same fields as a [`/combos/trades`](/api/combos-data/trades#response-fields) row.
 
-### Example
+## Errors
 
-<CodeGroup>
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `INVALID_COMBO_ID` | `combo_id` is not a V2 condition id (bytes31 or padded). |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE` | Key lacks `analytics.read`. |
+| 404 | `COMBO_NOT_FOUND` | The id is well-formed but no combo with it has been indexed. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
 
-```bash cURL
-curl https://partner-api.bravadotrade.com/v2/data/combos/0x03a1...9f \
-  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
-  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
-  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>"
-```
+## Related
 
-</CodeGroup>
+<CardGroup cols={2}>
+  <Card title="List combos" icon="list" href="/api/combos-data/list">
+    Find a combo's id by filtering the venue-wide list.
+  </Card>
+  <Card title="Combo trades" icon="arrow-left-right" href="/api/combos-data/trades">
+    Every fill of a combo, beyond the most recent 50.
+  </Card>
+  <Card title="Combo stats" icon="chart-bar" href="/api/combos-data/stats">
+    Venue-wide aggregates over a window.
+  </Card>
+  <Card title="Overview" icon="layers" href="/api/combos-data/overview">
+    Identifiers, the counting rule and numeric conventions.
+  </Card>
+</CardGroup>

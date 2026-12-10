@@ -1,114 +1,48 @@
 ---
-title: "GET /perps/skew: Long/Short Account Skew"
-sidebarTitle: "GET /skew"
-api: "GET /perps/skew"
-description: "Long and short account counts, exact contract sums and concentration for a Polymarket Perps instrument, point-in-time or as a series of 1-minute bars, over the observed account universe. Scope analytics.read."
+title: "Long/short account skew"
+sidebarTitle: "/skew"
+description: "Long and short account counts, exact contract sums and concentration for a Polymarket Perps instrument, point-in-time or as a series of 1-minute bars, over the observed account universe."
+icon: "scale"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
-
-Long and short account counts, exact contract sums, and top-10 / whale / rest concentration for one instrument, plus the size of the account universe the snapshot was built from and how old that sweep is. Request a **point-in-time** snapshot with `at`, or a **series of 1-minute bars** with `from` and `to`. Part of the [Perps Data](/products/perps-data) product; scope `analytics.read`.
+Long and short account counts, exact contract sums, and top-10 / whale / rest concentration for one perps instrument, plus the size of the account universe the snapshot was built from and how old that sweep is. Request a **point-in-time** snapshot with `at`, or a **series of 1-minute bars** with `from` and `to`. The response is served verbatim from the perps upstream; Bravado forwards it unchanged.
 
 <Warning>
   Skew is measured over the **observed (gated) account universe**, not every counterparty on the venue. `universe_size` is how many accounts the snapshot covers, and the completeness gap reports what it could not see. Read these as skew across the accounts Bravado observes, not as the whole market's positioning.
 </Warning>
 
+## Base & authentication
+
 ```text
-GET https://partner-api.bravadotrade.com/perps/skew
+https://partner-api.bravadotrade.com/perps
 ```
 
-### Query Parameters
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-<ParamField query="instrument" type="string" required>
-  The instrument, by its **venue-native id** (for example `6`). Skew takes the venue-native id only — it carries no canonical symbol. Matches `[A-Za-z0-9._-]{1,32}`.
-</ParamField>
+## Request
 
-<ParamField query="at" type="string">
-  Point-in-time mode: the moment to read the snapshot as of. Accepts RFC3339, unix seconds or unix milliseconds. Defaults to now. Ignored when `from`/`to` are given.
-</ParamField>
+| Method & path | Description |
+| --- | --- |
+| `GET /skew` | Long/short skew snapshot or 1-minute series |
 
-<ParamField query="from" type="string">
-  Series mode: start of the window. Returns 1-minute bars. Same formats as `at`.
-</ParamField>
+## Parameters
 
-<ParamField query="to" type="string">
-  Series mode: end of the window. The window may span at most **3 days**; a wider range is refused with `400 range_too_large`.
-</ParamField>
+### Query
 
-<ParamField query="limit" type="integer" default="1000">
-  Rows per page in series mode, `1`–`5000`.
-</ParamField>
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `instrument` | string | Yes | The instrument, by its **venue-native id** (e.g. `6`). Skew takes the venue-native id only — the skew tables carry no canonical symbol. Matches `[A-Za-z0-9._-]{1,32}`. |
+| `at` | string | No | Point-in-time mode: the moment to read the snapshot as of. RFC3339, unix seconds or unix milliseconds. Defaults to now. Ignored when `from`/`to` are given. |
+| `from` | string | No | Series mode start: returns 1-minute bars. Same formats as `at`. |
+| `to` | string | No | Series mode end. The window may span at most **3 days**; a wider range is refused `400 range_too_large`. |
+| `limit` | integer | No | Rows per page in series mode, `1`–`5000`. Default `1000`. |
 
-### Response
-
-In point-in-time mode, one snapshot. In series mode, an array of 1-minute snapshots under `series`, oldest first. When no snapshot exists for the requested moment, the response is `available: false` with a `reason` — never a zeroed snapshot.
-
-<ResponseField name="available" type="boolean">
-  `false` when no snapshot exists for the requested moment; a `reason` accompanies it. `true` otherwise. A missing snapshot is never served as zeroed counts.
-</ResponseField>
-
-<ResponseField name="reason" type="string">
-  Present when `available` is `false`: why no snapshot could be served.
-</ResponseField>
-
-<ResponseField name="instrument" type="string">
-  The instrument the snapshot is for.
-</ResponseField>
-
-<ResponseField name="venue" type="string">
-  The venue.
-</ResponseField>
-
-<ResponseField name="at_ms" type="integer">
-  The requested point-in-time, in unix milliseconds (`at_offset_ms` is how far the served snapshot sits from it).
-</ResponseField>
-
-<ResponseField name="snapshot_ts_ms" type="integer">
-  When the served snapshot was taken, in unix milliseconds (`snapshot_ts` in seconds); `computed_ts_ms` / `computed_ts` is when it was computed.
-</ResponseField>
-
-<ResponseField name="universe_size" type="integer">
-  How many accounts the snapshot covers — the size of the observed (gated) universe, not the whole venue.
-</ResponseField>
-
-<ResponseField name="universe_class" type="string">
-  The class of the observed universe.
-</ResponseField>
-
-<ResponseField name="observed_universe_only" type="boolean">
-  Always `true`: the snapshot is over the observed account universe, not every counterparty.
-</ResponseField>
-
-<ResponseField name="sweep_age_ms" type="integer">
-  How old the underlying account sweep is, in milliseconds.
-</ResponseField>
-
-<ResponseField name="completeness" type="object">
-  What the snapshot could and could not observe, so you can judge how complete the skew is.
-</ResponseField>
-
-<ResponseField name="long_accounts" type="integer">
-  Number of accounts net long in the observed universe (`short_accounts` and `flat_accounts` complete the split).
-</ResponseField>
-
-<ResponseField name="long_contracts" type="string">
-  Exact sum of long contracts across the observed universe (`short_contracts`, `long_minus_short_contracts`, `long_share_of_oi_bps`, `long_vs_oi_gap_contracts`, `total_notional_usd` and `oi` complete the aggregate).
-</ResponseField>
-
-<ResponseField name="concentration" type="object">
-  `top10`, `whale` and `rest` buckets, each with `share_bps`, `contracts` and `accounts`.
-</ResponseField>
-
-<ResponseField name="series" type="array">
-  Series mode only: an array of 1-minute snapshots with the same per-snapshot fields.
-</ResponseField>
-
-### Example
+## Request example
 
 <CodeGroup>
 
 ```bash cURL
-curl -G https://partner-api.bravadotrade.com/perps/skew \
+curl -G "https://partner-api.bravadotrade.com/perps/skew" \
   -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
   -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
   -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
@@ -116,7 +50,36 @@ curl -G https://partner-api.bravadotrade.com/perps/skew \
   -d at=2026-10-01T12:00:00Z
 ```
 
-```json Response (abbreviated)
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const url = new URL("https://partner-api.bravadotrade.com/perps/skew");
+url.searchParams.set("instrument", "6");
+url.searchParams.set("at", "2026-10-01T12:00:00Z");
+
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/perps/skew",
+    params={"instrument": "6", "at": "2026-10-01T12:00:00Z"},
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+In point-in-time mode, one snapshot. In series mode (`from`/`to`), an array of 1-minute snapshots under `series`, oldest first. When no snapshot exists for the requested moment, the response is `available: false` with a `reason` — never a zeroed snapshot. Contract sums are exact decimal **strings**. The shapes below are illustrative.
+
+```json
 {
   "available": true,
   "instrument": "6",
@@ -144,7 +107,7 @@ curl -G https://partner-api.bravadotrade.com/perps/skew \
 }
 ```
 
-```json Response when no snapshot exists
+```json No snapshot for the requested moment
 {
   "instrument": "6",
   "available": false,
@@ -152,9 +115,51 @@ curl -G https://partner-api.bravadotrade.com/perps/skew \
 }
 ```
 
-</CodeGroup>
+### Response fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `available` | boolean | `false` when no snapshot exists for the requested moment (a `reason` accompanies it); `true` otherwise. A missing snapshot is never served as zeroed counts. |
+| `reason` | string | Present when `available` is `false`: why no snapshot could be served. |
+| `instrument` | string | The instrument the snapshot is for. |
+| `venue` | string | The venue. |
+| `at_ms` | integer | The requested point-in-time, unix milliseconds (`at_offset_ms` is how far the served snapshot sits from it). |
+| `snapshot_ts_ms` | integer | When the served snapshot was taken, unix milliseconds (`snapshot_ts` in seconds; `computed_ts_ms` / `computed_ts` is when it was computed). |
+| `universe_size` | integer | How many accounts the snapshot covers — the observed (gated) universe, not the whole venue. |
+| `universe_class` | string | The class of the observed universe. |
+| `observed_universe_only` | boolean | Always `true`: the snapshot is over the observed account universe, not every counterparty. |
+| `sweep_age_ms` | integer | How old the underlying account sweep is, in milliseconds. |
+| `completeness` | object | What the snapshot could and could not observe, so you can judge how complete the skew is. |
+| `long_accounts` / `short_accounts` / `flat_accounts` | integer | The account split in the observed universe. |
+| `long_contracts` / `short_contracts` / `long_minus_short_contracts` | string | Exact contract sums across the observed universe (`long_share_of_oi_bps`, `long_vs_oi_gap_contracts`, `total_notional_usd` and `oi` complete the aggregate). |
+| `concentration` | object | `top10`, `whale` and `rest` buckets, each with `share_bps`, `contracts` and `accounts`. |
+| `series` | array | Series mode only: an array of 1-minute snapshots with the same per-snapshot fields. |
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `range_too_large` (and other upstream value rules) | The series window exceeds 3 days, or a value the upstream rejects (passed through verbatim). |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled. |
+| 404 | `NOT_IMPLEMENTED` | A reserved upstream feature is not built yet. An upstream `501 not_implemented` is returned here as `404` so its typed reason survives — the DigitalOcean edge rewrites any 5xx body to HTML. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 504 | `UPSTREAM_TIMEOUT` | Upstream did not answer in time; retryable. |
 
 ## Related
 
-- [Liquidations](/api/perps-data/liquidations) — detected liquidations over the same observed account universe.
-- [Perps Data overview](/products/perps-data) — the product, its credential and shared conventions.
+<CardGroup cols={2}>
+  <Card title="Liquidations" icon="triangle-alert" href="/api/perps-data/liquidations">
+    Detected liquidations over the same observed account universe.
+  </Card>
+  <Card title="Open-interest history" icon="layers" href="/api/perps-data/oi-history">
+    OHLC of open interest in contracts.
+  </Card>
+  <Card title="Perps Data overview" icon="trending-up" href="/products/perps-data">
+    The product, its credential and shared conventions.
+  </Card>
+  <Card title="API credits" icon="coins" href="/api-credits">
+    How calls are metered and priced.
+  </Card>
+</CardGroup>

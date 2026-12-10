@@ -1,94 +1,133 @@
 ---
-title: "GET /traders/{address}/trades: Trade Log"
+title: "Trade log"
 sidebarTitle: "/traders/{address}/trades"
-api: "GET /trader-analytics/traders/{address}/trades"
-description: "Paginated log of all trade events for a wallet in reverse chronological order."
+description: "Every trade and ledger event for one wallet, newest first, over a stable keyset cursor that never skips or repeats a row."
+icon: "list"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+A paginated log of one wallet's trade and ledger events, newest first. The default feed merges exchange fills with the wallet's settlements, redemptions, splits, merges, converts and transfers into one stream; a `type` filter narrows it to a single kind. Pagination is a keyset cursor over `(block_number, log_index, tx_hash, token_id)`, so a page boundary between blocks that share a timestamp never drops or duplicates a row.
 
+<Note>
+  To pass the wallet as a query parameter instead of a path segment, use [`/trades`](/api/analytics/trades) — same row shape, slightly different envelope and default feed.
+</Note>
 
-Returns a paginated log of all trade events for the wallet in reverse chronological order.
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/trader-analytics/traders/{address}/trades
+https://partner-api.bravadotrade.com/trader-analytics
 ```
 
-### Path Parameters
+Sign with your **Data API credential** (`analytics.read`); the HMAC contract is the standard four-field payload. See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-### Query Parameters
+## Request
 
-  
+| Method & path | Description |
+| --- | --- |
+| `GET /traders/{address}/trades` | Polymarket trade log |
+| `GET /predict/traders/{address}/trades` | The same log over the predict.fun venue |
 
-<ParamField query="type" type="string">
-  Filter by event type: `TRADE`, `SETTLE` (synthetic resolution closes), `REDEEM`, `REWARD`, `MAKER_REBATE`, `REFERRAL_REWARD`, `SPLIT`, `MERGE`, `CONVERSION`, `DEPOSIT`, `WITHDRAW`.
-</ParamField>
+## Parameters
 
-<ParamField query="limit" type="integer" default="50">
-  Page size, `1` to `500`. A value outside that range, or not a whole number (`2.5`, `abc`), is a `400` without a `code` (the body is `{"error": "..."}`).
-</ParamField>
+### Path
 
-<ParamField query="cursor_ts" type="integer">
-  Previous page's `next_cursor`. See [Pagination](#pagination-keyset-cursor).
-</ParamField>
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `address` | string | Yes | Wallet as `0x` + 40 hex. Case-insensitive; the `0x` prefix is optional. |
 
-<ParamField query="cursor_block" type="integer">
-  Previous page's `next_cursor_block`. Required with any cursor on the default, `TRADE` and `SETTLE` feeds.
-</ParamField>
+### Query
 
-<ParamField query="cursor_log_idx" type="integer">
-  Previous page's `next_cursor_log_idx`.
-</ParamField>
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `type` | string | No | Filter by event type: `TRADE`, `SETTLE` (synthetic resolution closes), `REDEEM`, `REWARD`, `MAKER_REBATE`, `REFERRAL_REWARD`, `SPLIT`, `MERGE`, `CONVERSION`, `DEPOSIT`, `WITHDRAW` (alias of `WITHDRAWAL`). Omit for the merged default feed. `DEPOSIT`/`WITHDRAW` are Polymarket-only. |
+| `limit` | integer | No | Page size, 1–500. Default 50. A non-integer (`2.5`, `abc`) or out-of-range value is `400` without a `code`. |
+| `cursor_ts` | integer | No | Previous page's `next_cursor`. See [Pagination (keyset cursor)](#pagination-keyset-cursor). |
+| `cursor_block` | integer | No | Previous page's `next_cursor_block`. **Required** with any cursor on the default, `TRADE` and `SETTLE` feeds; `0` means no trade row served yet. |
+| `cursor_log_idx` | integer | No | Previous page's `next_cursor_log_idx`. |
+| `cursor_tx` | string | No | Previous page's `next_cursor_tx` (64 lowercase hex, no `0x`). |
+| `cursor_token` | string | No | Previous page's `next_cursor_token`: a decimal token id, or the counterparty address on `type=WITHDRAW`. |
+| `cursor_condition` | string | No | Previous page's `next_cursor_condition` (64 lowercase hex). Only with `type=REDEEM`, or on the default feed when the last row was a redemption. See [Redemption cursors](#redemption-cursors). |
 
-<ParamField query="cursor_tx" type="string">
-  Previous page's `next_cursor_tx`.
-</ParamField>
+## Request example
 
-<ParamField query="cursor_token" type="string">
-  Previous page's `next_cursor_token`: a decimal token id, or the counterparty address on `type=WITHDRAW`.
-</ParamField>
+<CodeGroup>
 
-<ParamField query="cursor_condition" type="string">
-  Previous page's `next_cursor_condition`: 64 lowercase hex characters. Only with `type=REDEEM`, or on the default feed when the last row served was a redemption. See [Redemption cursors](#redemption-cursors).
-</ParamField>
+```bash cURL
+curl -G "https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../trades" \
+  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
+  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
+  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
+  -d limit=100
+```
 
-### Response
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
 
-<ResponseField name="trader" type="string" required>
-  The wallet, normalised: lowercase with a `0x` prefix, whatever case or prefix you sent.
-</ResponseField>
+const url = new URL("https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../trades");
+url.searchParams.set("limit", "100");
 
-<ResponseField name="trades" type="array" required>
-  Event rows, newest first. Row fields are listed under [Trade event fields](#trade-event-fields).
-</ResponseField>
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
 
-<ResponseField name="next_cursor" type="integer" required>
-  `block_timestamp` of the last row; `0` on the last page. Send as `cursor_ts`.
-</ResponseField>
+```python Python
+from bravado_auth import session as http
 
-<ResponseField name="next_cursor_block" type="integer" required>
-  `block_number` of the last row served, whatever its kind: the block of the redemption when the page ends with a redemption. `0` on the last page. On the feeds that page by `(cursor_ts, cursor_log_idx, ...)` and not by block (`DEPOSIT`, `WITHDRAW`, `REWARD`, `REFERRAL_REWARD`, `MAKER_REBATE`; see [Cursors of the other feeds](#cursors-of-the-other-feeds)) it is always `0` and is not sent back. On the default, `TRADE` and `SETTLE` feeds a `0` with a next page is the "no key yet" cursor, and the three fields below are then omitted. Send as `cursor_block`.
-</ResponseField>
+res = http.get(
+    "https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../trades",
+    params={"limit": 100},
+)
+res.raise_for_status()
+print(res.json())
+```
 
-<ResponseField name="next_cursor_log_idx" type="integer">
-  Send as `cursor_log_idx`. `0` on the last page. On the default, `TRADE` and `SETTLE` feeds, omitted when `next_cursor_block` is `0` on a page that has a next page. On the other feeds it is served on every page with a next page.
-</ResponseField>
+</CodeGroup>
 
-<ResponseField name="next_cursor_tx" type="string">
-  Send as `cursor_tx`: 64 lowercase hex characters, no `0x`. Empty on the last page, and empty on the `REWARD`, `REFERRAL_REWARD` and `MAKER_REBATE` feeds, which do not page by transaction. On the default, `TRADE` and `SETTLE` feeds, omitted when `next_cursor_block` is `0` on a page that has a next page.
-</ResponseField>
+## Response
 
-<ResponseField name="next_cursor_token" type="string">
-  Send as `cursor_token`. A decimal token id on the default, `TRADE`, `SETTLE`, `SPLIT`, `MERGE` and `CONVERSION` feeds. On `type=WITHDRAW` it is the 40-hex-character counterparty address of the last row (no `0x`); on `type=DEPOSIT` and the reward and rebate feeds it is empty. Empty on the last page. On the default, `TRADE` and `SETTLE` feeds, omitted when `next_cursor_block` is `0` on a page that has a next page. Not served when the cursor row is a redemption (see `next_cursor_condition`).
-</ResponseField>
+```json
+{
+  "trader": "0xabc...",
+  "trades": [
+    {
+      "ts": 1795691555,
+      "block_timestamp": 1795691555,
+      "event_type": "CLOB",
+      "side": "B",
+      "shares": "250.000000",
+      "usdc_amount": "182.500000",
+      "price_cents": 73.0,
+      "token_id": "7390346044733703673979810981713454788217262553112973580159592257689325355057",
+      "market_id": "2243308",
+      "question": "Will it resolve YES?",
+      "outcome": "Yes",
+      "category": "Politics",
+      "tx_hash": "a1b2c3...",
+      "log_index": 42,
+      "price_kind": "execution"
+    }
+  ],
+  "next_cursor": 1795691555,
+  "next_cursor_block": 96947230,
+  "next_cursor_log_idx": 42,
+  "next_cursor_tx": "a1b2c3...",
+  "next_cursor_token": "7390346044733703673979810981713454788217262553112973580159592257689325355057"
+}
+```
 
-<ResponseField name="next_cursor_condition" type="string">
-  64 lowercase hex characters: the condition id of the last row served, when that row is a redemption (`type=REDEEM`, or the default feed ending on a redemption). Send as `cursor_condition`. Absent otherwise.
-</ResponseField>
+### Envelope fields
 
-<ResponseField name="excluded_self_wrap" type="integer">
-  Served only with `type=DEPOSIT`, and then always (`0` included): the number of this wallet's candidate deposit rows that this page dropped as self-wraps, the wallet wrapping its own previously acquired USDC.e into pUSD. A self-wrap is a format conversion, not new capital.
-</ResponseField>
+| Field | Type | Description |
+| --- | --- | --- |
+| `trader` | string | The wallet, normalised to lowercase `0x`. |
+| `trades` | array | Event rows, newest first. See [Trade event fields](#trade-event-fields). |
+| `next_cursor` | integer | `block_timestamp` of the last row; `0` on the last page. Send as `cursor_ts`. |
+| `next_cursor_block` | integer | `block_number` of the last row. `0` on the last page, or the "no key yet" cursor (the three fields below are then omitted). Send as `cursor_block`. |
+| `next_cursor_log_idx` | integer | Send as `cursor_log_idx`. `0` on the last page. |
+| `next_cursor_tx` | string | Send as `cursor_tx` (64 hex, no `0x`). Empty on the last page and on the reward/rebate feeds. |
+| `next_cursor_token` | string | Send as `cursor_token`. Decimal token id, or the counterparty address on `type=WITHDRAW`. Not served when the cursor row is a redemption. |
+| `next_cursor_condition` | string | Send as `cursor_condition`. Present only when the last row is a redemption. |
+| `excluded_self_wrap` | integer | `type=DEPOSIT` only (always present, `0` included): candidate deposit rows dropped as self-wraps (the wallet re-wrapping its own USDC.e into pUSD — a format conversion, not new capital). |
 
 #### Trade event fields
 
@@ -116,8 +155,8 @@ Fields marked optional are absent (not `null`, not `0`) when the event does not 
 | `log_index` | integer, optional | Log index within the transaction. Served on redemption and cash rows that come from a logged event; absent on a `DEPOSIT` row that comes from the USDC.e transfer history, which carries no log index. |
 | `price_kind` | string, optional | Provenance of `price_cents`, for example `execution`. Served on fill rows. |
 | `counterparty` | string, optional | `WITHDRAW` and the other pUSD cash rows: the 40-hex-character address (no `0x`) the funds went to or came from. Same value as `next_cursor_token` on `type=WITHDRAW`. |
-| `network` | string or null, optional | Cash-movement rows only (`DEPOSIT`, `WITHDRAW`, and the other pUSD cash rows); absent on every other row type. The chain the funds moved on: `polygon` wherever the delivery chain is known (everything this API captures is on Polygon). A `DEPOSIT` is served at its Polygon arrival: no claim is made about the chain a bridged-in deposit came from. A `WITHDRAW` to an ordinary address was delivered on Polygon. An explicit `null` (never a guessed `polygon`) means the funds went to a bridge router, so they left Polygon for a destination chain this API does not decode. Polymarket only: the cash-movement types are not available on predict.fun. |
-| `coverage` | string, optional | A stated gap or provenance caveat for the row's source, for example the date before which `WITHDRAW` history is not in the warehouse, or how `DEPOSIT` excludes a wallet's own re-wrap. Present on `DEPOSIT` and `WITHDRAW` rows from the warehouse; absent means the row has no caveat. |
+| `network` | string or null, optional | Cash-movement rows only; absent on every other row type. The chain the funds moved on: `polygon` wherever the delivery chain is known. An explicit `null` (never a guessed `polygon`) means the funds went to a bridge router, so they left Polygon for a chain this API does not decode. Polymarket only. |
+| `coverage` | string, optional | A stated gap or provenance caveat for the row's source (e.g. the date before which `WITHDRAW` history is not warehoused). Absent means no caveat. |
 
 ### Pagination (keyset cursor)
 
@@ -162,19 +201,12 @@ The cash, reward and rebate feeds do not page by block. Their cursor is read bac
 
 **Both venues.** The Polymarket and predict.fun (`/trader-analytics/predict/...`) routes use the same key and the same rules.
 
-## Errors
-
-| Status | Code | Meaning |
-| --- | --- | --- |
-| `400` | `invalid_cursor` | A cursor field is malformed, repeated, or missing a part of the key (see the tables above), on any feed. |
-| `400` | none | `limit`, `type` or the address is not a valid value; `limit` must be a whole number. The body is `{"error": "..."}` without a `code`. |
-
 ### Pagination example
 
 <CodeGroup>
 
 ```bash First page
-curl -G https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../trades \
+curl -G "https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../trades" \
   -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
   -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
   -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
@@ -182,7 +214,7 @@ curl -G https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../t
 ```
 
 ```bash Next page
-curl -G https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../trades \
+curl -G "https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../trades" \
   -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
   -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
   -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
@@ -195,3 +227,32 @@ curl -G https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../t
 ```
 
 </CodeGroup>
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `invalid_cursor` | A cursor field is malformed, repeated, or missing a part of the key (see the tables above), on any feed. |
+| 400 | — | `limit`, `type` or the address is not a valid value; `limit` must be a whole number. Body is `{"error": "..."}` without a `code`. |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 504 | `UPSTREAM_TIMEOUT` | The analytics service did not answer in time; retryable. |
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Trade log by query" icon="list-ul" href="/api/analytics/trades">
+    The same rows with the wallet as a query parameter.
+  </Card>
+  <Card title="Positions" icon="layer-group" href="/api/analytics/trader-positions">
+    What the wallet holds now, open and closed.
+  </Card>
+  <Card title="Trader profile" icon="user" href="/api/analytics/trader">
+    Headline PnL, volume and streaks for the wallet.
+  </Card>
+  <Card title="Cumulative PnL" icon="chart-line" href="/api/analytics/trader-pnl">
+    Plot the wallet's equity curve.
+  </Card>
+</CardGroup>

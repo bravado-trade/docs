@@ -2,9 +2,7 @@
 title: "Perps Data: Polymarket Perpetual-Futures Market Data"
 sidebarTitle: "Overview"
 description: "Read-only market data for Polymarket Perps: funding history, cross-venue funding comparison, open-interest and basis rollups, long/short account skew and detected liquidations — under one Data API credential."
-icon:
-  name: "trending-up"
-  library: "lucide"
+icon: "trending-up"
 ---
 
 Perps Data is read-only market data for Polymarket's perpetual-futures markets: funding rates, open interest, mark-versus-index basis, long/short account skew and detected liquidations, served over REST from `https://partner-api.bravadotrade.com`. It answers market-structure questions about the perp — what funding costs, how crowded a side is, where interest sits — without you running a venue indexer.
@@ -67,7 +65,9 @@ The venue publishes this data, so this is not about access. It is about not buil
 - **Time parameters** (`from`, `to`, `at`) accept **RFC3339**, **unix seconds** or **unix milliseconds**.
 - **`instrument`** is either the **venue-native id** (for example `6`) or the **canonical symbol** (for example `BTC`), matching `[A-Za-z0-9._-]{1,32}`. The [skew](/api/perps-data/skew) endpoint takes the venue-native id only.
 - **Provenance is explicit.** A value the venue did not publish is served as `null` with its reason, never as a fabricated `0` — `oi_usd_close`, `premium_recomputed`, each liquidation's indeterminate fields, and the whole skew snapshot when none exists.
-- **Empty windows are valid answers.** A window the venue published nothing for returns an empty result, not an error.
+- **Numbers are exact decimal strings.** Funding rates, OHLC, contract sums and USD notionals are serialised as strings — parse them with an arbitrary-precision type, never a float. The per-interval funding rate is the venue-published figure kept exact.
+- **Skew and liquidations cover the observed universe.** Both are computed over the gated account-snapshot universe Bravado observes, not every counterparty on the venue — read them as positioning across observed accounts, not the whole market.
+- **Empty windows are valid answers.** A window the venue published nothing for returns an empty result, not an error. A venue with no rows in a complete comparison window is listed in `missing_venues`, never a zero rate.
 
 ## Endpoints at a glance
 

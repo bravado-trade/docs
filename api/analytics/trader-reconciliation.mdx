@@ -1,107 +1,145 @@
 ---
-title: "GET /traders/{address}/reconciliation: R8 Certificate"
+title: "Reconciliation certificate"
 sidebarTitle: "/traders/{address}/reconciliation"
-api: "GET /trader-analytics/traders/{address}/reconciliation"
-description: "R8 reconciliation certificate verifying internal consistency of the wallet's statement."
+description: "The PMWAS §20.2 R8 reconciliation certificate for a wallet — the I1–I4 residual checks and the §13 I5 capital-conservation gate."
+icon: "scale-balanced"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+Returns the PMWAS §20.2 R8 reconciliation certificate for a wallet: the four residual checks (I1–I4) that must each be zero for the statement to reconcile, plus the §13 I5 capital-conservation gate for wallets at the institutional audit threshold. It attests the **internal** consistency of the wallet's statement — it is a machine-readable report of Bravado's own checks, not an independent audit opinion.
 
 <Warning>
-Statements are precomputed for a set of wallets. For any other wallet this endpoint returns `404` with `"code": "STATEMENT_NOT_AVAILABLE"`, and retrying will not change the answer. For realized, unrealized and overall PnL of any wallet, including open positions that were never closed, use [`GET /traders/{address}`](/api/analytics/trader).
+  Statements are **precomputed for a set of wallets**. For any other wallet this returns `404 STATEMENT_NOT_AVAILABLE`. Statements exist on **Polymarket only**; predict.fun has no PMWAS statements.
 </Warning>
 
-
-Returns the R8 reconciliation certificate, which verifies the internal consistency of the wallet's statement. Useful for institutional audit workflows.
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/trader-analytics/traders/{address}/reconciliation
+https://partner-api.bravadotrade.com/trader-analytics
 ```
 
-### Path Parameters
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-### Response
+## Request
 
-  
+| Method & path | Description |
+| --- | --- |
+| `GET /traders/{address}/reconciliation` | R8 reconciliation certificate (Polymarket only) |
 
-<ResponseField name="reconciliation_certificate" type="object">
-  R8 certificate fields.
+## Parameters
 
-  <Expandable title="Certificate fields">
-    <ResponseField name="I1" type="string">
-      Share-level inventory residual in micro-shares. Must be `"0"`.
-    </ResponseField>
+### Path
 
-    <ResponseField name="I2" type="string">
-      USDC cost-basis residual. Must be `"0"`.
-    </ResponseField>
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `address` | string | Yes | Wallet as `0x` + 40 hex. Case-insensitive; the `0x` prefix is optional. |
 
-    <ResponseField name="I3" type="string">
-      Proceeds residual. Must be `"0"`.
-    </ResponseField>
+No query parameters.
 
-    <ResponseField name="I4" type="string">
-      Fee attribution residual. Must be `"0"`.
-    </ResponseField>
-
-    <ResponseField name="all_zero" type="boolean">
-      `true` when I1–I4 are all zero.
-    </ResponseField>
-
-    <ResponseField name="capital_conservation" type="object">
-      I5 gate. Present only for wallets passing the institutional audit threshold.
-
-      <Expandable title="Capital conservation fields">
-        <ResponseField name="capital_ceiling_ok" type="boolean">
-          Must be `true` to pass the I5 gate.
-        </ResponseField>
-
-        <ResponseField name="i5_residual" type="string">
-          Residual of the capital conservation equation. Must be `"0"`.
-        </ResponseField>
-
-        <ResponseField name="measured_ending_equity_uusdc" type="string">
-          Measured ending NAV.
-        </ResponseField>
-
-        <ResponseField name="measured_net_external_capital_uusdc" type="string">
-          Net deposits minus withdrawals over period.
-        </ResponseField>
-
-        <ResponseField name="total_economic_return_uusdc" type="string">
-          Total return used in the I5 equation.
-        </ResponseField>
-      </Expandable>
-    </ResponseField>
-  </Expandable>
-</ResponseField>
-
-### Example
+## Request example
 
 <CodeGroup>
 
 ```bash cURL
-curl https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../reconciliation \
+curl "https://partner-api.bravadotrade.com/trader-analytics/traders/0x821dab0565ebf5b327f51db06223fdcfe01acf16/reconciliation" \
   -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
   -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
   -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>"
 ```
 
-```json Response
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const res = await bravadoFetch(
+  "https://partner-api.bravadotrade.com/trader-analytics/traders/0x821dab0565ebf5b327f51db06223fdcfe01acf16/reconciliation",
+);
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/trader-analytics/traders/0x821dab0565ebf5b327f51db06223fdcfe01acf16/reconciliation",
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+```json
 {
-  "trader": "0xabc...",
-  "period": { "from": "2023-01-01T00:00:00Z", "to": "2025-01-15T00:00:00Z" },
+  "trader": "0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+  "period": { "from": "2024-01-01T00:00:00Z", "to": "2026-01-15T00:00:00Z" },
   "batch_block": 67204810,
   "reconciliation_certificate": {
-    "I1": "0", "I2": "0", "I3": "0", "I4": "0",
+    "I1": "0",
+    "I2": "0",
+    "I3": "0",
+    "I4": "0",
     "all_zero": true,
     "capital_conservation": {
       "capital_ceiling_ok": true,
-      "i5_residual": "0"
+      "i5_residual": "0",
+      "measured_ending_equity_uusdc": "9800000000",
+      "measured_net_external_capital_uusdc": "4100000000",
+      "total_economic_return_uusdc": "5700000000"
     }
   },
   "i5_audit": true
 }
 ```
 
-</CodeGroup>
+### Response fields
+
+Residuals are exact integers in micro-units (`_uusdc` micro-USDC, share residuals in micro-shares) served as **strings**.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `trader` | string | The wallet, normalised to lowercase `0x`. |
+| `period` | object | `{from, to}` RFC 3339 range the certificate covers. |
+| `batch_block` | integer | Block of the statement batch the certificate was built from. |
+| `reconciliation_certificate.I1` | string | Share-level inventory residual (micro-shares). Must be `"0"`. |
+| `reconciliation_certificate.I2` | string | USDC cost-basis residual. Must be `"0"`. |
+| `reconciliation_certificate.I3` | string | Proceeds residual. Must be `"0"`. |
+| `reconciliation_certificate.I4` | string | Fee-attribution residual. Must be `"0"`. |
+| `reconciliation_certificate.all_zero` | boolean | `true` when I1–I4 are all zero. |
+| `reconciliation_certificate.capital_conservation` | object | The §13 I5 gate. Present only for wallets at the institutional audit threshold. |
+| `…capital_ceiling_ok` | boolean | Must be `true` to pass the I5 gate. |
+| `…i5_residual` | string | Residual of the capital-conservation equation. Must be `"0"`. |
+| `…measured_ending_equity_uusdc` | string | Measured ending NAV. |
+| `…measured_net_external_capital_uusdc` | string | Net deposits minus withdrawals over the period. |
+| `…total_economic_return_uusdc` | string | Total economic return used in the I5 equation. |
+| `i5_audit` | boolean | `true` when the I5 capital-conservation gate was evaluated for this wallet. |
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or venue not enabled. |
+| 404 | `STATEMENT_NOT_AVAILABLE` | No statement computed for this wallet (upstream `503 {available:false}`, mapped to a 4xx). Retrying will not create it. |
+| 429 | `RATE_LIMITED` | Per-key analytics rate bucket exceeded — honour `Retry-After`. |
+| 503 | — | A genuine analytics data-source outage. Retry shortly. |
+| 504 | `UPSTREAM_TIMEOUT` | The analytics service did not answer in time; retryable. |
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Full statement" icon="file-invoice" href="/api/analytics/trader-statements">
+    The R8 certificate in the context of the whole R1–R8 document.
+  </Card>
+  <Card title="Performance metrics" icon="gauge" href="/api/analytics/trader-metrics">
+    The R5–R8 metrics certificate, R8 included.
+  </Card>
+  <Card title="R1 dispositions" icon="file-lines" href="/api/analytics/trader-statements-r1">
+    The rows the I1–I4 residuals reconcile.
+  </Card>
+  <Card title="Entity rollup" icon="sitemap" href="/api/analytics/entity">
+    Reconciliation aggregated across a multi-wallet entity.
+  </Card>
+</CardGroup>

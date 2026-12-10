@@ -1,106 +1,44 @@
 ---
-title: "GET /perps/funding/history: Funding History"
-sidebarTitle: "GET /funding/history"
-api: "GET /perps/funding/history"
-description: "Per-interval Polymarket Perps funding observations for one instrument, oldest first, with the venue-published rate kept exact plus hourly-normalised and annualised forms. Scope analytics.read."
+title: "Funding history"
+sidebarTitle: "/funding/history"
+description: "Per-interval Polymarket Perps funding observations for one instrument, oldest first — the venue-published rate kept exact, plus its hourly-normalised and annualised forms."
+icon: "percent"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
+Per-interval funding observations for one perps instrument, **oldest first**. Each observation carries the venue-published per-interval rate as an exact decimal string, the interval it applies to and its provenance, plus the rate normalised to an hourly figure and expressed as an annualised percentage — so observations taken on different funding intervals line up. This is analytics data, not tax-grade. The response is served verbatim from the perps upstream; Bravado forwards it unchanged.
 
-Per-interval funding observations for one instrument, **oldest first**. Each observation carries the venue-published per-interval rate (kept as an exact decimal string), the interval it applies to and its provenance, plus the rate normalised to an hourly figure and expressed as an annualised percentage. This is analytics data, not tax-grade. Part of the [Perps Data](/products/perps-data) product; scope `analytics.read`.
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/perps/funding/history
+https://partner-api.bravadotrade.com/perps
 ```
 
-### Query Parameters
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-<ParamField query="instrument" type="string" required>
-  The instrument, by its venue-native id (for example `6`) or its canonical symbol (for example `BTC`). Matches `[A-Za-z0-9._-]{1,32}`.
-</ParamField>
+## Request
 
-<ParamField query="venue" type="string">
-  One of `polymarket`, `binance`, `bybit`, `hyperliquid`. Omit for the default. Polymarket is the covered venue; the others exist for the [funding comparison](/api/perps-data/funding-compare).
-</ParamField>
+| Method & path | Description |
+| --- | --- |
+| `GET /funding/history` | Funding observations for one instrument |
 
-<ParamField query="from" type="string">
-  Start of the window. Accepts RFC3339, unix seconds or unix milliseconds.
-</ParamField>
+## Parameters
 
-<ParamField query="to" type="string">
-  End of the window. Same formats as `from`. The window may span at most **31 days**; a wider range is refused with `400 range_too_large`.
-</ParamField>
+### Query
 
-<ParamField query="limit" type="integer" default="1000">
-  Rows per page, `1`–`5000`.
-</ParamField>
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `instrument` | string | Yes | The instrument, by its venue-native id (e.g. `6`) or its canonical symbol (e.g. `BTC`). Matches `[A-Za-z0-9._-]{1,32}`. |
+| `venue` | string | No | One of `polymarket`, `binance`, `bybit`, `hyperliquid`. Polymarket is the covered venue; the others exist for the [funding comparison](/api/perps-data/funding-compare). |
+| `from` | string | No | Window start. RFC3339, unix seconds or unix milliseconds. |
+| `to` | string | No | Window end, same formats. The window may span at most **31 days**; a wider range is refused `400 range_too_large`. |
+| `limit` | integer | No | Rows per page, `1`–`5000`. Default `1000`. |
 
-### Response
-
-Observations in `data`, oldest first. When `has_more` is `true`, page forward by passing `next_from_ms` back as `from`.
-
-<ResponseField name="instrument" type="string">
-  The instrument the observations are for.
-</ResponseField>
-
-<ResponseField name="interval_minutes" type="integer">
-  The funding interval requested, in minutes.
-</ResponseField>
-
-<ResponseField name="rate_basis" type="string">
-  The basis the per-interval rate is quoted on.
-</ResponseField>
-
-<ResponseField name="data" type="array">
-  <Expandable title="Observation fields">
-    <ResponseField name="funding_time_ms" type="integer">
-      When the funding applies, in unix milliseconds (`funding_time` carries the same instant in seconds).
-    </ResponseField>
-
-    <ResponseField name="funding_rate" type="string">
-      The venue-published per-interval funding rate, as an exact decimal string (`funding_rate_raw` is the unprocessed value).
-    </ResponseField>
-
-    <ResponseField name="hourly_rate" type="string">
-      The rate normalised to a per-hour figure, so observations on different intervals are comparable.
-    </ResponseField>
-
-    <ResponseField name="annualized_pct" type="string">
-      The rate expressed as an annualised percentage.
-    </ResponseField>
-
-    <ResponseField name="interval_minutes" type="integer">
-      The interval this observation applies to, in minutes.
-    </ResponseField>
-
-    <ResponseField name="interval_source" type="string">
-      How the interval was determined.
-    </ResponseField>
-
-    <ResponseField name="provenance" type="string">
-      Where the rate came from — the venue and how it was published.
-    </ResponseField>
-
-    <ResponseField name="funding_cap" type="string">
-      The venue's funding cap for the interval, when published.
-    </ResponseField>
-  </Expandable>
-</ResponseField>
-
-<ResponseField name="has_more" type="boolean">
-  `true` when more rows remain beyond this page.
-</ResponseField>
-
-<ResponseField name="next_from_ms" type="integer">
-  Present when `has_more` is `true`. Pass it back as `from` to read the next page.
-</ResponseField>
-
-### Example
+## Request example
 
 <CodeGroup>
 
 ```bash cURL
-curl -G https://partner-api.bravadotrade.com/perps/funding/history \
+curl -G "https://partner-api.bravadotrade.com/perps/funding/history" \
   -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
   -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
   -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
@@ -110,7 +48,43 @@ curl -G https://partner-api.bravadotrade.com/perps/funding/history \
   -d limit=1000
 ```
 
-```json Response (abbreviated)
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const url = new URL("https://partner-api.bravadotrade.com/perps/funding/history");
+url.searchParams.set("instrument", "BTC");
+url.searchParams.set("from", "2026-10-01T00:00:00Z");
+url.searchParams.set("to", "2026-10-02T00:00:00Z");
+url.searchParams.set("limit", "1000");
+
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/perps/funding/history",
+    params={
+        "instrument": "BTC",
+        "from": "2026-10-01T00:00:00Z",
+        "to": "2026-10-02T00:00:00Z",
+        "limit": 1000,
+    },
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+Observations in `data`, oldest first. When `has_more` is `true`, page forward by passing `next_from_ms` back as `from`. An empty window returns an empty `data` — a valid answer, not an error. Rates are exact decimal **strings**; parse with an arbitrary-precision type. The shape below is illustrative.
+
+```json
 {
   "instrument": "BTC",
   "interval_minutes": 60,
@@ -118,6 +92,7 @@ curl -G https://partner-api.bravadotrade.com/perps/funding/history \
   "data": [
     {
       "funding_time_ms": 1759276800000,
+      "funding_time": 1759276800,
       "funding_rate": "0.0000125",
       "funding_rate_raw": "0.0000125",
       "hourly_rate": "0.0000125",
@@ -133,9 +108,50 @@ curl -G https://partner-api.bravadotrade.com/perps/funding/history \
 }
 ```
 
-</CodeGroup>
+### Response fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `instrument` | string | The instrument the observations are for. |
+| `interval_minutes` | integer | The funding interval, in minutes. |
+| `rate_basis` | string | The basis the per-interval rate is quoted on. |
+| `data` | array | Observations, oldest first. Fields below. |
+| `data[].funding_time_ms` | integer | When the funding applies, unix milliseconds (`funding_time` carries the same instant in seconds). |
+| `data[].funding_rate` | string | The venue-published per-interval rate, exact decimal string (`funding_rate_raw` is the unprocessed value). |
+| `data[].hourly_rate` | string | The rate normalised to a per-hour figure, so different intervals are comparable. |
+| `data[].annualized_pct` | string | The rate expressed as an annualised percentage. |
+| `data[].interval_minutes` | integer | The interval this observation applies to, in minutes. |
+| `data[].interval_source` | string | How the interval was determined. |
+| `data[].provenance` | string | Where the rate came from — the venue and how it was published. |
+| `data[].funding_cap` | string | The venue's funding cap for the interval, when published. |
+| `has_more` | boolean | `true` when more rows remain beyond this page. |
+| `next_from_ms` | integer | Present when `has_more` is `true`. Pass it back as `from` for the next page. |
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `range_too_large` (and other upstream value rules) | The window exceeds 31 days, or a value the upstream rejects (passed through verbatim). |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled. |
+| 404 | `NOT_IMPLEMENTED` | A reserved upstream feature is not built yet. An upstream `501 not_implemented` is returned here as `404` so its typed reason survives — the DigitalOcean edge rewrites any 5xx body to HTML. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 504 | `UPSTREAM_TIMEOUT` | Upstream did not answer in time; retryable. |
 
 ## Related
 
-- [Funding comparison](/api/perps-data/funding-compare) — one symbol across Polymarket, Binance, Bybit and Hyperliquid.
-- [Perps Data overview](/products/perps-data) — the product, its credential and shared conventions.
+<CardGroup cols={2}>
+  <Card title="Funding comparison" icon="arrow-left-right" href="/api/perps-data/funding-compare">
+    One symbol across Polymarket, Binance, Bybit and Hyperliquid.
+  </Card>
+  <Card title="Open-interest history" icon="layers" href="/api/perps-data/oi-history">
+    OHLC of open interest in contracts, plus closing USD notional.
+  </Card>
+  <Card title="Perps Data overview" icon="trending-up" href="/products/perps-data">
+    The product, its credential and shared conventions.
+  </Card>
+  <Card title="API credits" icon="coins" href="/api-credits">
+    How calls are metered and priced.
+  </Card>
+</CardGroup>

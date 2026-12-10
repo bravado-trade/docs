@@ -1,78 +1,159 @@
 ---
-title: "GET /markets/smart-activity: Smart-Activity Markets"
+title: "Smart-activity markets"
 sidebarTitle: "/markets/smart-activity"
-api: "GET /v2/polymarket/markets/smart-activity"
-description: "Per-market aggregates over the smart-money cohort on Polymarket: volume, PnL, ROI, win rate and net buying. Cursor-paginated."
+description: "Per-market aggregates over the Polymarket smart-money cohort: volume, PnL, ROI, win rate and net buying, one row per market. Cursor-paginated; the cohort is echoed so paging stays stable."
+icon: "brain"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
+Returns per-market aggregates computed over the **smart-money cohort** — a cohort of wallets selected by PnL / volume / trade floors — one row per market. Fixed to Polymarket, no `venue` parameter. The cohort is echoed under `cohort`; pass its three `min_*` values back verbatim to page through a stable cohort.
 
-Returns per-market aggregates computed over the **smart-money cohort** — a fixed, all-time cohort of wallets selected by PnL / volume / trade floors. One row per market. Fixed to Polymarket (no `venue` parameter). See [response conventions](/api/polymarket/overview) for the number, timestamp and null rules.
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/v2/polymarket/markets/smart-activity
+https://partner-api.bravadotrade.com/v2/polymarket
 ```
 
-### Query Parameters
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-<ParamField query="sort_by" type="string" default="smart_volume">
-  One of `smart_volume`, `smart_wallet_count`, `smart_realized_pnl`, `smart_total_pnl`, `avg_smart_roi`, `avg_smart_win_rate`, `net_buyers_pct`.
-</ParamField>
+## Request
 
-<ParamField query="order" type="string">
-  Sort direction: `asc` or `desc`.
-</ParamField>
+| Method & path | Description |
+| --- | --- |
+| `GET /markets/smart-activity` | Per-market smart-cohort aggregates |
 
-<ParamField query="status" type="string">
-  Market status filter (e.g. `open`).
-</ParamField>
+## Parameters
 
-<ParamField query="min_total_pnl" type="string">
-  Cohort floor, USD. Must equal the served cohort's value (echoed back under `cohort`).
-</ParamField>
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `window` | string | No | Rolling window, e.g. `1d`, `7d`, `30d`, `all_time` (upstream-validated). |
+| `sort_by` | string | No | Default `smart_volume`. One of `smart_volume`, `smart_wallet_count`, `smart_realized_pnl`, `smart_total_pnl`, `avg_smart_roi`, `avg_smart_win_rate`, `net_buyers_pct`. |
+| `order` | string | No | `asc` or `desc`. |
+| `status` | string | No | Market status filter (e.g. `open`). |
+| `min_total_pnl` | string | No | Cohort floor, USD. Must equal the served cohort's value (echoed under `cohort`). |
+| `min_volume` | string | No | Cohort floor, USD. Must equal the served cohort's value. |
+| `min_trades` | integer | No | Cohort floor. Must equal the served cohort's value. |
+| `limit` | integer | No | Rows per page. Minimum 1; the upstream caps at 100. |
+| `pagination_key` | string | No | Opaque cursor from the previous page's `pagination.pagination_key`. |
 
-<ParamField query="min_volume" type="string">
-  Cohort floor, USD. Must equal the served cohort's value.
-</ParamField>
+## Request example
 
-<ParamField query="min_trades" type="integer">
-  Cohort floor. Must equal the served cohort's value.
-</ParamField>
+<CodeGroup>
 
-<ParamField query="limit" type="integer" default="50">
-  Rows per page, up to 200.
-</ParamField>
+```bash cURL
+curl -G "https://partner-api.bravadotrade.com/v2/polymarket/markets/smart-activity" \
+  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
+  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
+  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
+  -d sort_by=smart_volume \
+  -d status=open \
+  -d limit=50
+```
 
-<ParamField query="pagination_key" type="string">
-  Opaque cursor from the previous page's `pagination.pagination_key`.
-</ParamField>
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
 
-### Response
+const url = new URL("https://partner-api.bravadotrade.com/v2/polymarket/markets/smart-activity");
+url.searchParams.set("sort_by", "smart_volume");
+url.searchParams.set("status", "open");
+url.searchParams.set("limit", "50");
 
-<ResponseField name="markets" type="array">
-  <Expandable title="market">
-    <ResponseField name="condition_id" type="string">Market condition id; `null` when unknown.</ResponseField>
-    <ResponseField name="title" type="string">Market title; `null` when unknown.</ResponseField>
-    <ResponseField name="market_slug" type="string">Market slug; `null` when unknown.</ResponseField>
-    <ResponseField name="smart_wallet_count" type="integer">Smart-cohort wallets active in the market.</ResponseField>
-    <ResponseField name="smart_volume" type="string">Cohort volume, USD decimal string.</ResponseField>
-    <ResponseField name="smart_realized_pnl" type="string">Cohort realized PnL, USD decimal string.</ResponseField>
-    <ResponseField name="smart_total_pnl" type="string">Cohort total PnL, USD decimal string.</ResponseField>
-    <ResponseField name="avg_smart_roi" type="string">Average cohort ROI, `0`–`1` decimal; `null` when uncovered.</ResponseField>
-    <ResponseField name="avg_smart_win_rate" type="string">Average cohort win rate, `0`–`1` decimal; `null` when uncovered.</ResponseField>
-    <ResponseField name="net_buyers_pct" type="string">Net buying share, `0`–`1` decimal; `null` when unknown.</ResponseField>
-    <ResponseField name="total_pnl_known" type="boolean">Whether every cohort wallet's total PnL was resolvable for this market.</ResponseField>
-    <ResponseField name="smart_total_pnl_unknown_wallets" type="integer">Cohort wallets whose total PnL could not be resolved (the rest still aggregate).</ResponseField>
-    <ResponseField name="roi_covered_wallets" type="integer">Cohort wallets whose ROI was computable (the denominator behind `avg_smart_roi`).</ResponseField>
-  </Expandable>
-</ResponseField>
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
 
-<ResponseField name="pagination" type="object">
-  `limit`, `count`, `has_more` (boolean), `pagination_key` (string or `null`).
-</ResponseField>
+```python Python
+from bravado_auth import session as http
 
-<ResponseField name="computed_at" type="integer">Unix seconds the snapshot was computed.</ResponseField>
+res = http.get(
+    "https://partner-api.bravadotrade.com/v2/polymarket/markets/smart-activity",
+    params={"sort_by": "smart_volume", "status": "open", "limit": 50},
+)
+res.raise_for_status()
+print(res.json())
+```
 
-<ResponseField name="cohort" type="object">
-  The cohort these aggregates are over, echoed back: `window`, `min_total_pnl`, `min_volume`, `min_trades`, `cohort_version`, `excluded_other_cohort_rows`, `roi_basis`. Pass the three `min_*` values back verbatim to page through a stable cohort.
-</ResponseField>
+</CodeGroup>
+
+## Response
+
+Illustrative. Money is plain USD, ratios `0`–`1`, timestamps unix seconds; unknown is `null`.
+
+```json
+{
+  "markets": [
+    {
+      "condition_id": "0x1234abcd…",
+      "title": "Will X happen by date?",
+      "market_slug": "will-x-happen",
+      "smart_wallet_count": 42,
+      "smart_volume": 980000.0,
+      "smart_realized_pnl": 54000.0,
+      "smart_total_pnl": 61000.0,
+      "avg_smart_roi": 0.18,
+      "avg_smart_win_rate": 0.57,
+      "net_buyers_pct": 0.63,
+      "total_pnl_known": false,
+      "smart_total_pnl_unknown_wallets": 3,
+      "roi_covered_wallets": 39
+    }
+  ],
+  "pagination": { "limit": 50, "count": 50, "has_more": true, "pagination_key": "eyJ…" },
+  "computed_at": 1794500000,
+  "cohort": {
+    "window": "all_time",
+    "min_total_pnl": "10000",
+    "min_volume": "100000",
+    "min_trades": 50,
+    "cohort_version": 3,
+    "excluded_other_cohort_rows": 0,
+    "roi_basis": "cost"
+  }
+}
+```
+
+### Response fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `markets` | array | One row per market. Row fields below. |
+| `pagination` | object | `limit`, `count`, `has_more`, `pagination_key` (string or `null`). |
+| `computed_at` | integer | Unix seconds the snapshot was computed. |
+| `cohort` | object | The cohort echoed back: `window`, `min_total_pnl`, `min_volume`, `min_trades`, `cohort_version`, `excluded_other_cohort_rows`, `roi_basis`. Pass the three `min_*` back to page a stable cohort. |
+| `markets[].condition_id` · `title` · `market_slug` | string \| null | Market condition id, title and slug; `null` when unknown. |
+| `markets[].smart_wallet_count` | integer | Smart-cohort wallets active in the market. |
+| `markets[].smart_volume` · `smart_realized_pnl` · `smart_total_pnl` | number | Cohort volume and PnL, USD. |
+| `markets[].avg_smart_roi` · `avg_smart_win_rate` | number \| null | Average cohort ROI / win rate, `0`–`1`; `null` when uncovered. |
+| `markets[].net_buyers_pct` | number \| null | Net buying share, `0`–`1`; `null` when unknown. |
+| `markets[].total_pnl_known` | boolean | Whether every cohort wallet's total PnL was resolvable for this market. |
+| `markets[].smart_total_pnl_unknown_wallets` | integer | Cohort wallets whose total PnL could not be resolved (the rest still aggregate). |
+| `markets[].roi_covered_wallets` | integer | Cohort wallets whose ROI was computable (the denominator behind `avg_smart_roi`). |
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `unknown_param`, `invalid_param` | An undeclared/repeated key, or a malformed value. |
+| 400 | `BAD_REQUEST` | Upstream value rule, e.g. an unknown `sort_by`/`order`, or a `min_*` that does not match the served cohort. |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 504 | `UPSTREAM_TIMEOUT` | Upstream did not answer in time; retryable. |
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Wallet leaderboard" icon="ranking-star" href="/api/polymarket/leaderboard">
+    The wallets the cohort is drawn from.
+  </Card>
+  <Card title="Top holders" icon="layers" href="/api/polymarket/top-holders">
+    Who holds a given market now.
+  </Card>
+  <Card title="Candlesticks" icon="chart-candlestick" href="/api/polymarket/candlesticks">
+    A market's price over time.
+  </Card>
+  <Card title="API credits" icon="coins" href="/api-credits">
+    How calls are metered and priced.
+  </Card>
+</CardGroup>

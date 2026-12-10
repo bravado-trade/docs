@@ -1,395 +1,241 @@
 ---
-title: "UMA history (REST)"
+title: "UMA resolutions — all history"
 sidebarTitle: "History"
-description: "Query the complete record of Polymarket's UMA resolutions over all history, by question or condition id, with from/to ranges, keyset paging and condition_id_source provenance. Protocol V2 body (uma-lifecycle/2)."
+description: "The complete record of Polymarket's UMA resolutions over all history, by question or condition id, with from/to ranges, keyset paging and resolution_source provenance."
+icon: "clock-rotate-left"
 ---
 
-Use these routes for **backtests, audits, dashboards, anything older than the [live window](/api/analytics/uma-live)**. They read the complete record of Polymarket's UMA requests, proposals, disputes and settlements from the warehouse, with `from` / `to` ranges, keyset paging and `condition_id_source` provenance. Polymarket's UMA adapters and Protocol V2 are included, for `YES_OR_NO_QUERY` questions only. Other protocols that use the same oracle are not.
+The complete record of Polymarket's UMA requests, proposals, disputes and settlements over **all history** — for backtests, audits and dashboards, and for anything older than the [live window](/api/analytics/uma-live). The body is wire-compatible with the live routes, plus `from`/`to` ranges, keyset paging and `resolution_source` provenance. Coverage is **Polymarket requesters only**.
 
-Read the [UMA overview](/products/uma-api) for the lifecycle, the status values and the [v2 breaking change](/products/uma-api#breaking-change-uma-api-v2). Read [coverage](/products/uma-api#coverage-and-history) for what each route covers.
+## Base & authentication
+
+```text
+https://partner-api.bravadotrade.com/uma/history
+```
+
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
 <Info>
-  UMA REST is part of the [Data API](/products/data-api): sign every request with your **Data API** credential (`analytics.read`) using [HMAC authentication](/authentication). Each successful response costs **1 API credit**, and the surface has its own per-key rate bucket. The UMA **WebSocket** is different: it stays on the Market Data credential (`stream.read`), see [UMA WebSocket](/api/market-data/uma-websocket). There is no separate UMA key.
+  A key carrying only `stream.read` answers `403 INSUFFICIENT_SCOPE` — UMA REST is a Data API surface. The UMA **WebSocket** ([`/uma/ws`](/api/market-data/uma-websocket)) is separate and keeps the Market Data credential (`stream.read`).
 </Info>
 
-<Warning>
-  A key that carries only `stream.read` can no longer read the UMA REST routes: they answer `403 INSUFFICIENT_SCOPE`. Use a Data API credential for REST and keep the Market Data credential for [`/uma/ws`](/api/market-data/uma-websocket).
-</Warning>
+## Request
 
-## Make a signed request
+| Method & path | Description |
+| --- | --- |
+| `GET /question` | Full lifecycle of one question id |
+| `GET /market` | The same lifecycle, by market condition id (the real id, including NegRisk) |
+| `GET /recent` | Questions with activity in a time range, newest first, keyset-paged |
 
-Use your Data API key and secret from [Console](https://console.bravadotrade.com/keys). This example makes one REST request. A successful response costs **1 API credit**. Keep the secret on your server.
+## Parameters
 
-```javascript Node.js
-import { createHash, createHmac } from "node:crypto";
+### `GET /question`
 
-const key = process.env.BRAVADO_API_KEY;
-const secret = process.env.BRAVADO_API_SECRET;
-if (!key || !secret) throw new Error("Set BRAVADO_API_KEY and BRAVADO_API_SECRET");
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | string | Yes | Question id: `0x` + 64 hex (`0x` optional). `keccak256` of the OptimisticOracle ancillary data. |
+| `from` | string | No | Search-window start: RFC3339, unix seconds or unix milliseconds. Default: all history. |
+| `to` | string | No | Search-window end (same formats). Default: now. |
+
+### `GET /market`
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `condition_id` | string | Yes | Market condition id: `0x` + 64 hex (`0x` optional). |
+| `from` | string | No | Search-window start: RFC3339, unix seconds or unix milliseconds. |
+| `to` | string | No | Search-window end (same formats). Default: now. |
+
+### `GET /recent`
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `stage` | string | No | Filter on the question's stage: `requested`, `proposed`, `disputed` or `settled`. Omit for all. |
+| `limit` | integer | No | Questions per page, 1–500. Default 100. |
+| `from` | string | No | Range start: RFC3339, unix seconds or unix milliseconds. Default: `to` − 24 h. |
+| `to` | string | No | Range end (same formats). Default: now. |
+| `cursor` | string | No | The `next_cursor` of the previous page. Opaque (keyset on block time, block number, log index). |
+
+<Note>
+  `from`/`to` select which questions match; they never truncate a lifecycle, so `answer` and `settled` always describe the current answer. On `/recent` the range is at most **7 days** — a wider one is refused with `400 range_too_large` rather than silently shortened. Because `to` defaults to now, a `from` older than 7 days needs an explicit `to`.
+</Note>
+
+## Request example
+
+<CodeGroup>
+
+```bash cURL
+curl -G "https://partner-api.bravadotrade.com/uma/history/recent" \
+  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
+  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
+  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
+  -d stage=settled \
+  -d limit=100 \
+  -d from=1792000000 \
+  -d to=1792086400
+```
+
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
 
 const url = new URL("https://partner-api.bravadotrade.com/uma/history/recent");
 url.searchParams.set("stage", "settled");
-url.searchParams.set("limit", "1");
-url.searchParams.sort();
-const timestamp = String(Date.now());
-const requestTarget = url.pathname + url.search;
-const bodyHash = createHash("sha256").update("").digest("hex");
-const payload = [timestamp, "GET", requestTarget, bodyHash].join("\n");
-const response = await fetch(url, {
-  headers: {
-    "X-Bravado-API-Key": key,
-    "X-Bravado-Timestamp": timestamp,
-    "X-Bravado-Signature": createHmac("sha256", secret).update(payload).digest("hex"),
-  },
-});
-console.log("HTTP", response.status);
-console.log(await response.json());
+url.searchParams.set("limit", "100");
+url.searchParams.set("from", "1792000000");
+url.searchParams.set("to", "1792086400");
+
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
 ```
 
-A `200` with `questions` confirms that your authenticated REST read succeeded. An empty `questions` array reports no matching records in the range. A `401` only confirms an authentication refusal, not a successful read of resolution data.
+```python Python
+from bravado_auth import session as http
 
-Base URL: `https://partner-api.bravadotrade.com`. Sign every REST request with HMAC, including its sorted query parameters. JSON. Ids are lowercase hex, `price_raw` is the exact 32-byte two's-complement `int256` word, and `payout` is an integer micro-USDC string.
-
-The history routes serve the same v2 body as the [live routes](/api/analytics/uma-live), computed over the complete on-chain record rather than the retained live window. `pending` is always `[]` here, because history has no mempool view.
-
-## `GET /uma/history/question`
-
-The complete lifecycle of one question, in the v2 body.
-
-```text
-GET https://partner-api.bravadotrade.com/uma/history/question?id=<0x questionId>
+res = http.get(
+    "https://partner-api.bravadotrade.com/uma/history/recent",
+    params={"stage": "settled", "limit": 100, "from": 1792000000, "to": 1792086400},
+)
+res.raise_for_status()
+print(res.json())
 ```
 
-<ParamField query="id" type="string" required>
-  The `0x` 32-byte `question_id`. The `0x` prefix is optional.
-</ParamField>
-<ParamField query="from" type="string">
-  Start of the search window: RFC3339, unix seconds or unix milliseconds. The question must have an event at or after it. Default: all history.
-</ParamField>
-<ParamField query="to" type="string">
-  End of the search window: RFC3339, unix seconds or unix milliseconds. The question must have an event before it. Default: now.
-</ParamField>
+</CodeGroup>
 
-`from` and `to` select which questions match. They never truncate a lifecycle, so `status` and `outcome` always describe the current answer.
+## Response
 
-<ResponseField name="fold_version" type="string" required>Always `uma-lifecycle/2`.</ResponseField>
-<ResponseField name="question_id" type="string" required>Hex question id (`keccak256` of the ancillary data).</ResponseField>
-<ResponseField name="title" type="string | null" required>Market question, up to 256 bytes. `null` when the record carries no title.</ResponseField>
-<ResponseField name="family" type="string" required>Requester family of the active request: `uma_ctf_adapter` (standard markets), `negrisk_adapter` (NegRisk markets), `legacy_v1`, `polymarket_v2` (Protocol V2), or `unknown`.</ResponseField>
-<ResponseField name="condition_id" type="string | null" required>The CTF condition id, or `null` when it is not established. See `condition_id_source`.</ResponseField>
-<ResponseField name="condition_id_source" type="string" required>How `condition_id` was established: `derived` (the adapter's own condition derivation, `keccak256(requester, question_id, 2)`, exact by construction and identical on the live routes), `negrisk_exact` (the exact NegRisk condition map, when that map is enabled on the server), `pv2_exact` (the Protocol V2 `request_id`), or `unknown`.</ResponseField>
-<ResponseField name="condition_id_reason" type="string" conditional>Present when `condition_id_source` is `unknown`. Values: `negrisk_map_unavailable` (the NegRisk exact map is not enabled on this server, or its table is not readable), `negrisk_not_in_map`, `ambiguous_negrisk_map`, `pv2_requests_unavailable`, `pv2_request_not_found`, `ambiguous_pv2_request`, `unsupported_family`.</ResponseField>
-<ResponseField name="status" type="string" required>Stage of the active request over its whole lifecycle: `requested`, `proposed`, `disputed`, `settled`, or `unknown` (no oracle request is identifiable). `settled` means the active oracle request settled on the OptimisticOracle. It does not mean the market resolved on the adapter. A reset question that awaits its re-proposal is `requested`, and Polymarket's own UI may show it as disputed.</ResponseField>
-<ResponseField name="status_reason" type="string" conditional>Present only when `status` is `requested` because the active request settled too-early (`too_early_awaiting_rerequest`). A too-early settle is not a settlement, so there is no `outcome` yet. The status stays `requested` until the adapter re-requests the price, which becomes the active request. That is typically within about a minute (18 to 55 seconds in the observed cases).</ResponseField>
-<ResponseField name="active_request" type="object | null" required>The request with the highest `request_ts`. It decides `status` and `outcome`. `null` when `status` is `unknown`.</ResponseField>
-<ResponseField name="active_request.requester" type="string">The requester address of the active request.</ResponseField>
-<ResponseField name="active_request.request_ts" type="integer">The request key timestamp (unix seconds). It identifies the request. It is not the time of an event: use `block_ms` for that.</ResponseField>
-<ResponseField name="active_request.origin" type="string">Why this request exists: `initial`, `dispute_reset`, `ignore_reset`, `re_request`, or `unobserved`. See [Origins](#origins).</ResponseField>
-<ResponseField name="active_request.basis" type="string">`request_event` when the request's RequestPrice is in the record, or `stage_events_only` when the request is known only from its stage events.</ResponseField>
-<ResponseField name="outcome" type="object | null" required>The active request's Settle. `null` until that request settles. A Settle of any other request never sets `outcome`.</ResponseField>
-<ResponseField name="outcome.answer" type="string">`yes`, `no`, `50-50`, `too-early`, or `other`.</ResponseField>
-<ResponseField name="outcome.price_raw" type="string">The exact 32-byte two's-complement `int256` settled price, hex.</ResponseField>
-<ResponseField name="outcome.payout" type="string">Settled payout, integer micro-USDC string.</ResponseField>
-<ResponseField name="outcome.request_ts" type="integer">The request key of the active request that this Settle closes.</ResponseField>
-<ResponseField name="outcome.via" type="string">`dvm` when the active request was disputed and settled by UMA's vote, or `optimistic` when it settled without a dispute.</ResponseField>
-<ResponseField name="outcome.settle" type="object">Where the Settle was mined: `block`, `block_ms`, `tx`, `log_index`.</ResponseField>
-<ResponseField name="requests" type="array" required>Every oracle request of the question, ascending by `request_ts`. See [Requests](#requests) for the item fields. At most 50 requests are listed: the active one is always kept, and `coverage.truncated` is `true` when older requests were cut.</ResponseField>
-<ResponseField name="pending" type="array" required>Always `[]` on history.</ResponseField>
-<ResponseField name="updated_ms" type="integer" required>Block time (unix ms) of the latest mined event in the question's lifecycle.</ResponseField>
-<ResponseField name="coverage" type="object" required>What the response is based on. Present on every response.</ResponseField>
-<ResponseField name="coverage.source" type="string" required>`warehouse`.</ResponseField>
-<ResponseField name="coverage.from_ms" type="integer" required>Unix ms of the earliest bound actually read for this question. Use it to know how far back the lifecycle was read.</ResponseField>
-<ResponseField name="coverage.to_ms" type="integer" required>Unix ms of the end of the read, which is now.</ResponseField>
-<ResponseField name="coverage.truncated" type="boolean" required>`true` when older requests were cut from `requests`.</ResponseField>
+### `/question` and `/market`
 
-A `404` with code `not_found` means no event for that id exists in the window you requested. [`/uma/history/market`](#get-/uma/history/market) answers the same way when you pass `from` or `to`.
+One lifecycle record, computed over the complete on-chain record. The fields match the [live window](/api/analytics/uma-live).
 
-### Worked example: a disputed question
-
-This excerpt is the v2 body of Kenneth Walker's "Anytime Touchdown" question (`0xdea2db4f46fce81cda0bc11e3c56219351e91118a84ec8630998ef7d03eb3865`). Its active request is the one that a dispute re-requested. That request settled optimistically to `no` at block 96584738, so `outcome` is `no`, with `via: "optimistic"`.
-
-The earlier request was disputed and its vote settled too early, at block 96756710. That Settle belongs to the initial request, not to the active one, so it is listed on that request with `superseded: true` and does not change the outcome. The condition fields and exact coverage bounds are elided in this excerpt.
-
-```json Kenneth Walker excerpt
+```json
 {
-  "fold_version": "uma-lifecycle/2",
   "question_id": "0xdea2db4f46fce81cda0bc11e3c56219351e91118a84ec8630998ef7d03eb3865",
+  "condition_id": "0x3f8e1b7c9d2a4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddee",
   "title": "Kenneth Walker: Anytime Touchdown",
-  "family": "uma_ctf_adapter",
-  "condition_id": "0x…",
-  "condition_id_source": "…",
-  "status": "settled",
-  "active_request": {
-    "basis": "request_event",
-    "origin": "dispute_reset",
+  "answer": "no",
+  "settled": true,
+  "resolution_source": "derived",
+  "lifecycles": 2,
+  "proposed": {
+    "proposer": "0x53f1f242e223ddc0dc2e769aeeb2e28c7e05ca8b",
+    "disputer": null,
+    "price_raw": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "answer": "no",
+    "payout": null,
     "request_ts": 1793581182,
-    "requester": "0x65070be91477460d8a7aeeb94ef92fe056c2f2a7"
+    "block": 96584051,
+    "tx": "0x0aacb4ec33489aa3395a61a8d46af7564092b407cbec71d5193f4a41a8d8f7ac",
+    "log_index": 79
   },
-  "outcome": {
+  "disputed": null,
+  "settled_at": {
+    "proposer": "0x53f1f242e223ddc0dc2e769aeeb2e28c7e05ca8b",
+    "disputer": null,
+    "price_raw": "0x0000000000000000000000000000000000000000000000000000000000000000",
     "answer": "no",
     "payout": "500800000",
-    "price_raw": "0x0000000000000000000000000000000000000000000000000000000000000000",
     "request_ts": 1793581182,
-    "settle": {
-      "block": 96584738,
-      "block_ms": 1793582563000,
-      "log_index": 496,
-      "tx": "0x19558219a3032ec0b8dd5fe31aab9894e0058526bf55eccf7654f9262e5da773"
-    },
-    "via": "optimistic"
+    "block": 96584738,
+    "tx": "0x19558219a3032ec0b8dd5fe31aab9894e0058526bf55eccf7654f9262e5da773",
+    "log_index": 496
   },
-  "requests": [
-    {
-      "requester": "0x65070be91477460d8a7aeeb94ef92fe056c2f2a7",
-      "request_ts": 1793137365,
-      "origin": "initial",
-      "request": {
-        "block": 96287996,
-        "block_ms": 1793137365000,
-        "log_index": 1084,
-        "tx": "0xb080b40a55e31ec978475a4568cf1871d32b7b5d77ede9287a0c7f8199b281c3"
-      },
-      "proposals": [
-        {
-          "answer": "no",
-          "block": 96583161,
-          "block_ms": 1793580198000,
-          "log_index": 675,
-          "price_raw": "0x0000000000000000000000000000000000000000000000000000000000000000",
-          "proposer": "0xace04ac853c6e4c38e43d3185c6639ceb983903f",
-          "tx": "0x0a078aab3ae9c0fa0b43a6f0a66bb1b508ab00126b335318b34c16ca1740f120"
-        }
-      ],
-      "disputes": [
-        {
-          "answer": "no",
-          "block": 96583817,
-          "block_ms": 1793581182000,
-          "disputer": "0xe0d478a2d0ee970fcf606649a17a2cc7544e8f48",
-          "log_index": 568,
-          "price_raw": "0x0000000000000000000000000000000000000000000000000000000000000000",
-          "proposer": "0xace04ac853c6e4c38e43d3185c6639ceb983903f",
-          "tx": "0x009e54bffa748ac6ca3c5ce25f14e8cf03a896bb65191255a4d67d37842e79b0"
-        }
-      ],
-      "settles": [
-        {
-          "answer": "too-early",
-          "block": 96756710,
-          "block_ms": 1793840521000,
-          "disputer": "0xe0d478a2d0ee970fcf606649a17a2cc7544e8f48",
-          "log_index": 898,
-          "payout": "625000000",
-          "price_raw": "0x8000000000000000000000000000000000000000000000000000000000000000",
-          "proposer": "0xace04ac853c6e4c38e43d3185c6639ceb983903f",
-          "superseded": true,
-          "tx": "0x849456f2edd202f233ffbc7d42ffa22c5deda30d5fee87df1e938d0e02d3d4ff"
-        }
-      ]
-    },
-    {
-      "requester": "0x65070be91477460d8a7aeeb94ef92fe056c2f2a7",
-      "request_ts": 1793581182,
-      "origin": "dispute_reset",
-      "request": {
-        "block": 96583817,
-        "block_ms": 1793581182000,
-        "log_index": 571,
-        "tx": "0x009e54bffa748ac6ca3c5ce25f14e8cf03a896bb65191255a4d67d37842e79b0"
-      },
-      "proposals": [
-        {
-          "answer": "no",
-          "block": 96584051,
-          "block_ms": 1793581533000,
-          "log_index": 79,
-          "price_raw": "0x0000000000000000000000000000000000000000000000000000000000000000",
-          "proposer": "0x53f1f242e223ddc0dc2e769aeeb2e28c7e05ca8b",
-          "tx": "0x0aacb4ec33489aa3395a61a8d46af7564092b407cbec71d5193f4a41a8d8f7ac"
-        }
-      ],
-      "disputes": [],
-      "settles": [
-        {
-          "answer": "no",
-          "block": 96584738,
-          "block_ms": 1793582563000,
-          "log_index": 496,
-          "payout": "500800000",
-          "price_raw": "0x0000000000000000000000000000000000000000000000000000000000000000",
-          "proposer": "0x53f1f242e223ddc0dc2e769aeeb2e28c7e05ca8b",
-          "tx": "0x19558219a3032ec0b8dd5fe31aab9894e0058526bf55eccf7654f9262e5da773"
-        }
-      ]
-    }
-  ],
-  "pending": [],
-  "updated_ms": 1793840521000,
-  "coverage": {
-    "source": "warehouse",
-    "from_ms": "…",
-    "to_ms": "…",
-    "truncated": false
-  }
+  "updated_ms": 1793582563000
 }
 ```
 
-### Origins
+| Field | Type | Description |
+| --- | --- | --- |
+| `question_id` | string \| null | `keccak256` of the ancillary data. On `/market`, `null` when no oracle request was tied to the market. |
+| `condition_id` | string \| null | The CTF condition id. On `/market` it is always the **real** id, including for NegRisk markets. |
+| `title` | string \| null | Market question. `null` when the record carries no title. |
+| `answer` | string \| null | Resolved answer: `yes`, `no`, `50-50`, `too-early` or `other`. `null` until settled. |
+| `settled` | boolean \| null | `true` once the oracle request settled. A too-early settle is not a settlement. |
+| `resolution_source` | string \| null | `/question`: `derived` (condition id confirmed) or `derived_unverified` (otherwise — wrong for NegRisk). `/market`: `derived` (via `pm_uma_condition_map`) or `gamma_join` (the Gamma `market_id` join, which covers NegRisk). `unknown` when no request could be tied — see below. |
+| `lifecycles` | integer \| null | Number of oracle-request lifecycles. A re-requested question serves its latest; a dispute's same-transaction re-request stays one lifecycle. |
+| `proposed` / `disputed` / `settled_at` | object \| null | The propose / dispute / settle stages, each with `proposer`, `disputer`, `price_raw`, `answer`, `payout`, `request_ts`, `block`, `tx`, `log_index`. `null` when that stage has not occurred. |
+| `updated_ms` | integer \| null | On-chain block time (unix ms) of the latest mined event. |
+| `reason` | string \| null | Present on a `/market` **unknown** answer (see below). |
+| `searched_from_ms` / `searched_to_ms` | integer \| null | The window searched, on a `/market` unknown answer. |
 
-| `origin` | Meaning |
-| --- | --- |
-| `initial` | The first request of the question, with its RequestPrice in the record. |
-| `dispute_reset` | Re-requested in the same transaction as a dispute of an earlier request. |
-| `ignore_reset` | Re-requested after the adapter discarded a too-early settlement. |
-| `re_request` | Any other re-request whose RequestPrice is in the record. |
-| `unobserved` | Known only from its stage events; its RequestPrice is not in the record. |
+<Note>
+  `price_raw` is the exact 32-byte two's-complement `int256` (`0` → `no`, `1e18` → `yes`, `5e17` → `50-50`, `int256` minimum → `too-early`, else `other`). `seen_pending` is never set.
+</Note>
 
-Origin labels are exact when the lifecycle is read from the question's first event. The history routes widen the read to the start of history when needed, so the label is exact there.
+### `/market` — an explicit unknown is not a failure
 
-### Requests
+When no oracle request can be tied to a condition id, `/market` answers **HTTP 200** with `resolution_source: "unknown"` and a `reason` — never an empty success and never a `404` (unless a `from`/`to` window excludes the question's events, which is a `404 not_found`). An unknown answer carries no `answer` or `settled`, so do not read it as an unsettled market.
 
-Each item of `requests` carries:
-
-- `requester`, `request_ts` and `origin`, which identify the request.
-- `request`: where its RequestPrice was mined, as `block`, `block_ms`, `tx` and `log_index`. `null` when the origin is `unobserved`.
-- `proposals`, `disputes` and `settles`: the steps of that request, each with `block`, `block_ms`, `tx`, `log_index`, `price_raw`, `answer`, and `proposer` or `disputer` when known.
-- A settle also carries `payout`, and `superseded: true` when it belongs to a request that is not the active one. A superseded settle never moves `outcome`.
-
-## `GET /uma/history/market`
-
-The same v2 body, looked up by the market's CTF condition id.
-
-```text
-GET https://partner-api.bravadotrade.com/uma/history/market?condition_id=<0x conditionId>
-```
-
-<ParamField query="condition_id" type="string" required>
-  The `0x` 32-byte CTF condition id. The `0x` prefix is optional.
-</ParamField>
-<ParamField query="from" type="string">
-  Pins the search window start: RFC3339, unix seconds or unix milliseconds. The question must have an event at or after it. Default: all history for the market.
-</ParamField>
-<ParamField query="to" type="string">
-  Pins the search window end: RFC3339, unix seconds or unix milliseconds. The question must have an event before it. Default: now.
-</ParamField>
-
-`from` and `to` select the question, they never truncate its lifecycle. If the market resolves to a question that has no event in the window, the answer is `404 not_found`, not an unknown answer.
-
-`condition_id` is always the **real** condition id, including for NegRisk markets. The route answers in one of two shapes, both with HTTP `200`. A resolved answer carries the v2 body. An unknown answer carries the fields marked `shape="unknown"`. Check `condition_id_source` first: it is present in both shapes.
-
-<ResponseField name="condition_id" type="string" required>The condition id you looked up, as the real id.</ResponseField>
-<ResponseField name="condition_id_source" type="string" required>`derived`, `negrisk_exact` or `pv2_exact` on a resolved answer. `unknown` on an unknown answer, with the reason in `reason`.</ResponseField>
-<ResponseField name="question_id" type="string | null" required>The question the market resolved through. `null` when no oracle request was tied to the market.</ResponseField>
-<ResponseField name="fold_version" type="string" shape="resolved">Always `uma-lifecycle/2` on a resolved answer.</ResponseField>
-<ResponseField name="title" type="string | null" shape="resolved">Market question, up to 256 bytes. `null` when the record carries no title.</ResponseField>
-<ResponseField name="family" type="string" shape="resolved">Requester family of the active request. See [`/uma/history/question`](#get-/uma/history/question).</ResponseField>
-<ResponseField name="condition_id_reason" type="string" shape="resolved" conditional>Not present on a resolved answer.</ResponseField>
-<ResponseField name="status" type="string" shape="resolved">`requested`, `proposed`, `disputed`, `settled`, or `unknown`. `settled` means the active oracle request settled, not that the market resolved on the adapter.</ResponseField>
-<ResponseField name="status_reason" type="string" shape="resolved" conditional>Present only when `status` is `requested` because the active request settled too-early (`too_early_awaiting_rerequest`), with the same meaning as on [`/uma/history/question`](#get-/uma/history/question).</ResponseField>
-<ResponseField name="active_request" type="object | null" shape="resolved">The request that decides `status` and `outcome`. See [`/uma/history/question`](#get-/uma/history/question).</ResponseField>
-<ResponseField name="outcome" type="object | null" shape="resolved">The active request's Settle, `null` until it settles. See [`/uma/history/question`](#get-/uma/history/question).</ResponseField>
-<ResponseField name="requests" type="array" shape="resolved">Every oracle request of the question. See [`/uma/history/question`](#get-/uma/history/question).</ResponseField>
-<ResponseField name="pending" type="array" shape="resolved">Always `[]` on history.</ResponseField>
-<ResponseField name="updated_ms" type="integer" shape="resolved">Block time (unix ms) of the latest mined event.</ResponseField>
-<ResponseField name="coverage" type="object" shape="resolved">Present on a resolved answer, with `source` (`warehouse`), `from_ms`, `to_ms` and `truncated`.</ResponseField>
-<ResponseField name="reason" type="string" shape="unknown">Why the market could not be tied to an oracle request. See [Unknown answers](#unknown-answers).</ResponseField>
-<ResponseField name="searched_from_ms" type="integer | null" shape="unknown">The start of the window searched. Set for `no_stage_events` and `requester_family_mismatch`, and `null` for the other reasons.</ResponseField>
-<ResponseField name="searched_to_ms" type="integer | null" shape="unknown">The end of the window searched. Set for `no_stage_events` and `requester_family_mismatch`, and `null` for the other reasons.</ResponseField>
-
-### Unknown answers
-
-When the market cannot be tied to an oracle request, the answer is an explicit unknown: HTTP `200`, `condition_id_source` set to `unknown`, and a `reason`. Without `from` and `to` it is never an empty success and never a `404`. With a window, a market whose question has no event in that window is `404 not_found`, as on [`/uma/history/question`](#get-/uma/history/question). An unknown answer carries no `status`, `active_request` or `outcome`, so do not read it as an unsettled market.
-
-```json Unknown example
+```json
 {
-  "condition_id": "0x…",
+  "condition_id": "0x3f8e1b7c9d2a4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddee",
   "question_id": null,
-  "condition_id_source": "unknown",
+  "resolution_source": "unknown",
   "reason": "no_oo_request_found",
   "searched_from_ms": null,
   "searched_to_ms": null
 }
 ```
 
-| `reason` | Meaning |
-| --- | --- |
-| `no_oo_request_found` | No oracle request is tied to this condition id. |
-| `negrisk_map_unavailable` | The id is not a standard or Protocol V2 market, and the NegRisk exact map is not enabled on this server. |
-| `negrisk_not_in_exact_map` | The NegRisk exact map is enabled, and it holds no entry for this id. |
-| `requester_family_mismatch` | A map entry names this market, but the question's requester is not the family that mapping requires. The entry is not served. |
-| `no_stage_events` | Only without `from` and `to`: the question was found, but no oracle events for it were found in the read. `question_id` is then set. With a window and no event in it the answer is `404 not_found` instead. |
+### `/recent`
 
-## `GET /uma/history/recent`
-
-Questions with any oracle activity (request, proposal, dispute or settlement) in a time range, most recent activity first, one entry per question, paged with a cursor.
-
-```text
-GET https://partner-api.bravadotrade.com/uma/history/recent?stage=settled&limit=100&from=1792000000&to=1792086400
+```json
+{
+  "questions": [
+    { "question_id": "0xdea2…", "answer": "no", "settled": true, "resolution_source": "derived", "lifecycles": 2, "updated_ms": 1793582563000 }
+  ],
+  "count": 1,
+  "from_ms": 1792000000000,
+  "to_ms": 1792086400000,
+  "limit": 100,
+  "has_more": false,
+  "next_cursor": null
+}
 ```
 
-The range is `from` to `to`, at most 7 days. Both are optional: `to` defaults to now and `from` to 24 hours before `to`. Because `to` defaults to now, a `from` older than 7 days needs an explicit `to`, or it is refused with `400 range_too_large`, which is why the example sets both.
-
-<ParamField query="stage" type="string">
-  Filter on the question's `status` (the active request's stage over its whole lifecycle): `requested`, `proposed`, `disputed` or `settled`. Omit for all.
-</ParamField>
-<ParamField query="limit" type="integer" default="100">
-  Questions per page, from 1 to 500.
-</ParamField>
-<ParamField query="from" type="string">
-  Range start: RFC3339, unix seconds or unix milliseconds. Default: `to` minus 24 hours.
-</ParamField>
-<ParamField query="to" type="string">
-  Range end: RFC3339, unix seconds or unix milliseconds. Default: now.
-</ParamField>
-<ParamField query="cursor" type="string">
-  The `next_cursor` of the previous page. Treat it as opaque.
-</ParamField>
-
-<ResponseField name="questions" type="array" required>Question records, each in the v2 body of [`/uma/history/question`](#get-/uma/history/question). Inside an item, `status_reason` is present with `too_early_awaiting_rerequest` (see `status_reason` on `/uma/history/question`) or with `question_unreadable`. A question that cannot be read is listed with `status` `unknown`, `status_reason` `question_unreadable`, and `active_request` `null`, so the rest of the page is still served.</ResponseField>
-<ResponseField name="count" type="integer" required>Records in this page.</ResponseField>
-<ResponseField name="from_ms" type="integer" required>Resolved range start (unix ms).</ResponseField>
-<ResponseField name="to_ms" type="integer" required>Resolved range end (unix ms).</ResponseField>
-<ResponseField name="limit" type="integer" required>Page size applied.</ResponseField>
-<ResponseField name="has_more" type="boolean" required>Whether another page follows the cursor.</ResponseField>
-<ResponseField name="next_cursor" type="string | null" required>Pass as `cursor` to read the next page. `null` on the last page.</ResponseField>
-
-The range is at most **7 days**. A wider one is refused with `400 range_too_large` rather than silently shortened, so page a long period with consecutive `from` / `to` windows.
-
-Paging is keyset-based on the block time, block number and log index of each question's latest event in the range, so a page never repeats or skips a question. A page can hold fewer than `limit` questions when `stage` filters out candidates, and it can still carry `has_more: true` and a `next_cursor`. Keep paging until `has_more` is `false`.
-
-Each question's lifecycle is read from up to 30 days before `from`. `coverage.from_ms` on each record states the earliest bound actually read for that question.
-
-<Note>
-  For stable paging, pin `to` (an explicit timestamp) on every page request. With the default `to=now` the window moves between requests, and a question can be skipped across a page boundary. Each response echoes the resolved `to_ms` so you can reuse it.
-</Note>
+| Field | Type | Description |
+| --- | --- | --- |
+| `questions` | array | Question records, each the `/question` body, newest activity first (one entry per question). |
+| `count` | integer | Records in this page. |
+| `from_ms` / `to_ms` | integer | Resolved range (unix ms). Echoed so you can pin `to` on the next page for stable paging. |
+| `limit` | integer | Page size applied. |
+| `has_more` | boolean | Whether another page follows the cursor. A page can hold fewer than `limit` and still be `has_more: true` when `stage` filters out candidates — keep paging until `false`. |
+| `next_cursor` | string \| null | Pass as `cursor` for the next page. `null` on the last page. Keyset-based, so a page never repeats or skips a question. |
 
 ## Errors
 
 | Status | Code | Meaning |
 | --- | --- | --- |
-| `400` | `invalid_id` | `/uma/history/question`: `id` is missing, or is not a 32-byte hex id (the `0x` prefix is optional). |
-| `400` | `invalid_condition_id` | `/uma/history/market`: `condition_id` is missing, or is not a 32-byte hex id (the `0x` prefix is optional). |
-| `400` | `invalid_stage` | `/uma/history/recent`: `stage` is not one of `requested`, `proposed`, `disputed`, `settled`. |
-| `400` | `invalid_limit` | `/uma/history/recent`: `limit` is not an integer from 1 to 500. |
-| `400` | `invalid_from`, `invalid_to` | `from` or `to` is not RFC3339, unix seconds or unix milliseconds. |
-| `400` | `invalid_range` | `from` is not before `to`. |
-| `400` | `invalid_cursor` | `/uma/history/recent`: `cursor` is not a value returned as `next_cursor`: a malformed value, or one the server could not have issued (for example `1.2.3`). |
-| `400` | `range_too_large` | `/uma/history/recent`: the range is wider than 7 days. Page with consecutive windows. |
-| `404` | `not_found` | `/uma/history/question`, or `/uma/history/market` when `from` or `to` is given: no event of that question in the window. |
-| `401` | `INVALID_SIGNATURE`, `STALE_TIMESTAMP`, `INVALID_KEY`, `KEY_DISABLED` | Signature or key refused. See [HMAC authentication](/authentication). |
-| `402` | | Credit allowance exhausted. See [API credits](/api-credits). |
-| `403` | `INSUFFICIENT_SCOPE` | Your credential does not carry `analytics.read`. |
-| `429` | `RATE_LIMITED` | Rate limit reached. Retry after a short wait. |
-| `503` | `UMA_HISTORY_UNAVAILABLE`, `NOT_CONFIGURED` | The history store is unavailable or not configured. Retry after the `Retry-After` interval. |
-| `500` | `internal` | An unexpected server error. Retry later. It is not an empty result and does not mean the question has no record. |
-| `504` | `UPSTREAM_TIMEOUT` | The upstream read timed out. Retry, with a narrower range if the request was a range read. |
+| 400 | `invalid_id`, `invalid_condition_id`, `invalid_stage`, `invalid_limit`, `invalid_from`, `invalid_to`, `invalid_cursor` | A parameter is missing or malformed (typed by the route). |
+| 400 | `invalid_range`, `range_too_large` | Upstream window rules (`from` not before `to`; `/recent` range wider than 7 days), passed through verbatim. |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled. |
+| 404 | `not_found` | `/question`, or `/market` with a `from`/`to` window: no event of that question in the window. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 503 | `UMA_HISTORY_UNAVAILABLE` | The history store is unavailable (carries `Retry-After`). An upstream credential failure is reported this way too, never as a `401`/`403` about your key. |
+| 504 | `UPSTREAM_TIMEOUT` | The read did not answer in time; retry, with a narrower range if it was a range read. |
+
+<Note>
+  The BFF never answers a `502`; an upstream fault is always a typed `503`/`504`. A code-less HTML `504` from the DigitalOcean edge is an **unknown** outcome, not a confirmed failure — retry. An empty `questions` array means no matching records in the range, not a service error.
+</Note>
 
 ## Recover after a disconnect
 
-After consuming the live [WebSocket](/api/market-data/uma-websocket), call `/uma/history/recent` with `from` set to your last event to recover the questions that changed while you were away, in order, with no gap. If the gap is longer than 7 days, page it with consecutive windows. For the lowest-latency reads of what is resolving right now, use the [live window](/api/analytics/uma-live) instead.
+After consuming the live [WebSocket](/api/market-data/uma-websocket), call `/uma/history/recent` with `from` set to your last event to recover the questions that changed while you were away, in order, with no gap. For a gap longer than 7 days, page it with consecutive `from`/`to` windows.
 
 ## Related
 
-- [UMA live window (REST)](/api/analytics/uma-live): lowest-latency reads of the realtime feed's retained window.
-- [UMA WebSocket](/api/market-data/uma-websocket): the live `stream.read` stream of new proposals, disputes and settlements.
-- [UMA overview](/products/uma-api): lifecycle, identifiers, coverage and the v2 breaking change.
+<CardGroup cols={2}>
+  <Card title="UMA live window (REST)" icon="radio" href="/api/analytics/uma-live">
+    Lowest-latency reads of the realtime feed's retained window.
+  </Card>
+  <Card title="UMA WebSocket" icon="satellite-dish" href="/api/market-data/uma-websocket">
+    The live `stream.read` stream of new proposals, disputes and settlements.
+  </Card>
+  <Card title="UMA overview" icon="scale" href="/products/uma-api">
+    The resolution lifecycle, the stage values and the identifiers.
+  </Card>
+  <Card title="API credits" icon="coins" href="/api-credits">
+    How calls are metered and priced.
+  </Card>
+</CardGroup>

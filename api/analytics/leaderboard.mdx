@@ -1,165 +1,53 @@
 ---
-title: "GET /leaderboard: PnL Leaderboard"
+title: "PnL leaderboard"
 sidebarTitle: "/leaderboard"
-api: "GET /trader-analytics/leaderboard"
-description: "Returns traders ranked by realized PnL for the requested rolling window, computed under PMWAS."
+description: "Traders ranked by PnL over a rolling window, ranked in the database over the complete candidate set with a deterministic tie-break — so pages never overlap."
+icon: "ranking-star"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+Rank wallets by profit over a rolling window. The ranking runs in the database across the whole candidate set on the column you choose, with a deterministic wallet tie-break, so pages never overlap or skip a row. Each response also carries a board-wide `totals` aggregate for a stat-strip header. Rows for your own users additionally carry a `bravado_profile`.
 
+<Note>
+  For volume-ranked results use [`/leaderboard/volume`](/api/analytics/leaderboard-volume). For one wallet's detail, open [`/traders/{address}`](/api/analytics/trader).
+</Note>
 
-Returns traders on Polymarket ranked by realized PnL for the requested window. All PnL values are computed under [PMWAS](/products/data-api). For volume-ranked results, use [`GET /leaderboard/volume`](/api/analytics/leaderboard-volume).
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/trader-analytics/leaderboard
+https://partner-api.bravadotrade.com/trader-analytics
 ```
 
-### Query Parameters
+Sign with your **Data API credential** (`analytics.read`); the HMAC contract is the same four-field payload as the rest of the Partner API. See [Authentication](/authentication) and the drop-in [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-<ParamField query="window" default="30d" type="string">
-  Rolling time window over which to compute PnL. One of `24h`, `7d`, `30d`, `all`.
-</ParamField>
+## Request
 
-<ParamField query="limit" default="100" type="integer">
-  Number of traders to return. Maximum 500.
-</ParamField>
-
-<ParamField query="offset" default="0" type="integer">
-  Offset for pagination. See [Pagination](/reference/pagination).
-</ParamField>
-
-<ParamField query="category" type="string">
-  Filter: keep only wallets whose **dominant** category (by volume) equals this value. One of `Politics`, `Crypto`, `Sports`, `Science`, `Tech`, `Entertainment`, `Earnings`, `Finance`, `Geopolitics`, `World`, `Elections`, `Weather`, `Other`. Not "rank within category X" — and on sub-day windows (`1h`/`4h`/`24h`) this matches the wallet's **all-time** dominance, not its dominance within that window. See the same param on [`GET /leaderboard/volume`](/api/analytics/leaderboard-volume) for the full semantics (window/venue/backfill restrictions are identical on both boards).
-</ParamField>
-
-### Response
-
-<ResponseField name="results" type="array">
-  <Expandable title="LeaderboardRow fields">
-    <ResponseField name="rank" type="integer">
-      1-based rank in the window.
-    </ResponseField>
-
-    <ResponseField name="trader" type="string">
-      Polygon wallet address: `0x` followed by 40 lowercase hex characters (for example `0x821dab0565ebf5b327f51db06223fdcfe01acf16`). Always in this form, so it can be compared with a string match and used directly as the `address` of the per-trader routes.
-    </ResponseField>
-
-    <ResponseField name="username" type="string | null">
-      Polymarket display name if the wallet has one.
-    </ResponseField>
-
-    <ResponseField name="avatar" type="string | null">
-      Avatar image URL.
-    </ResponseField>
-
-    <ResponseField name="bravado_user_id" type="string | null">
-      Internal Bravado user identifier if this wallet is provisioned through Bravado.
-    </ResponseField>
-
-    <ResponseField name="pnl_usdc" type="string">
-      Realized PnL in USDC over the window, net of fees. String for precision.
-    </ResponseField>
-
-    <ResponseField name="fees" type="string">
-      The wallet's fee total in USDC (alias `total_fees`), scoped by `fees_scope`. On the day windows (`7d`, `30d`, `90d`, `365d`) it is the fee over exactly the window's UTC days: the amount that window's net ranking deducted, equal to `windows.<window>.fees_paid` on the [trader profile](/api/analytics/trader). On `window=all` it is the all-time bill. On the sub-day windows (`1h`, `4h`, `24h`) it is the all-time bill, on net-basis rows only. Absent for a wallet that paid V1 fees in a day window (its V2-only figure would be incomplete).
-    </ResponseField>
-
-    <ResponseField name="fees_scope" type="string">
-      The time scope of `fees` and `total_fees` when present: `window` on the day windows (`7d`, `30d`, `90d`, `365d`), `all_time` on `window=all` and on the sub-day windows. **Breaking change 2026-12-10:** on the day windows this was `all_time` and `fees` was the all-time bill. Do not assume `all_time`; read this field. Both venues.
-    </ResponseField>
-
-    <ResponseField name="volume_usdc" type="string">
-      Total USDC notional traded in the window.
-    </ResponseField>
-
-    <ResponseField name="trades" type="integer">
-      Trade events in the window.
-    </ResponseField>
-
-    <ResponseField name="win_rate" type="string">
-      Fraction of closed positions with positive realized PnL. String between "0" and "1".
-    </ResponseField>
-
-    <ResponseField name="category" type="string | null">
-      The wallet's dominant category (by volume) — for this board's window on day-grained windows, or the wallet's **all-time** dominant category on `window=all` and on sub-day boards (`1h`/`4h`/`24h`, which have no day-grained answer to give). `null` when unknown — see `category_basis`; see [`GET /leaderboard/volume`](/api/analytics/leaderboard-volume) for full field semantics (identical on both boards).
-    </ResponseField>
-
-    <ResponseField name="category_share" type="string | null">
-      `category`'s share of the wallet's own `volume_usdc` in the window. Present only alongside `category`.
-    </ResponseField>
-
-    <ResponseField name="category_basis" type="string">
-      Why `category` is present or absent: `all_time`, `all_time_fallback` (sub-day boards — see [`GET /leaderboard/volume`](/api/analytics/leaderboard-volume)), `window_daily`, `no_classifiable_volume`, `backfill_incomplete`, or `unsupported_venue`.
-    </ResponseField>
-  </Expandable>
-</ResponseField>
-
-<ResponseField name="window" type="string">
-  Echo of the window parameter used for the response.
-</ResponseField>
-
-<ResponseField name="total" type="integer">
-  Total number of traders matching the window.
-</ResponseField>
-
-<ResponseField name="has_more" type="boolean">
-  True if additional pages exist.
-</ResponseField>
-
-<ResponseField name="totals" type="object | null">
-  Board-wide aggregate over the **same candidate set** as `total` (window, `min_trades`, `is_mm_bot`/`exclude_bots`, and — for the PnL sums — `basis`) — for a stat-strip header, not for paging. `null` only if it could not be computed.
-
-  <Expandable title="PnLLeaderboardTotals fields">
-    <ResponseField name="traders" type="integer">
-      Always equal to the response's `total`.
-    </ResponseField>
-
-    <ResponseField name="volume_usdc" type="string">
-      Sum of `volume_usdc` over the candidate set.
-    </ResponseField>
-
-    <ResponseField name="trades" type="integer">
-      Sum of `trades` over the candidate set.
-    </ResponseField>
-
-    <ResponseField name="realized_pnl" type="string">
-      Sum of realized PnL over the candidate set (respects `?basis=`).
-    </ResponseField>
-
-    <ResponseField name="unrealized_pnl" type="string">
-      Sum of current open mark-to-market over the candidate set.
-    </ResponseField>
-
-    <ResponseField name="total_pnl" type="string">
-      Sum of `realized_pnl + unrealized_pnl` over the candidate set.
-    </ResponseField>
-
-    <ResponseField name="profitable_traders" type="integer">
-      Count of wallets in the candidate set with `total_pnl > 0`.
-    </ResponseField>
-
-    <ResponseField name="unprofitable_traders" type="integer">
-      Count of wallets in the candidate set with `total_pnl < 0`.
-    </ResponseField>
-  </Expandable>
-</ResponseField>
-
-### Errors
-
-| Status | When |
+| Method & path | Description |
 | --- | --- |
-| `400 Bad Request` | Invalid `window`, `limit`, `offset`, or `category` value, or `category` requested for a window/venue it isn't available on yet |
-| `401 Unauthorized` | Missing or invalid HMAC credentials |
-| `429 Too Many Requests` | Rate limit exceeded, see `Retry-After` header |
+| `GET /leaderboard` | Polymarket PnL leaderboard |
+| `GET /predict/leaderboard` | The same board over the predict.fun venue |
 
-See the [Error reference](/reference/errors).
+## Parameters
 
-### Example
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `window` | string | No | Rolling window: `1h`, `4h`, `24h`, `7d`, `30d`, `90d`, `365d`, `all`. Default `30d`. |
+| `sort` | string | No | Ranking column. `total_pnl`, `realized_pnl`, `unrealized_pnl`, `volume_usdc`, `trades`, `active_positions`, `open_position_value`; and, on `window=all` only, `win_rate`, `wins`, `losses`, `total_positions`. Default `total_pnl` on `window=all`, `realized_pnl` on a windowed board. |
+| `order` | string | No | `desc` (default) or `asc` — `order=asc` lists the worst performers first. |
+| `limit` | integer | No | Page size, 1–500. Default 100. |
+| `offset` | integer | No | Page offset. Default 0. |
+| `min_trades` | integer | No | Minimum trade count to enter the candidate set. Default 5. |
+| `is_mm_bot` | boolean | No | `true` keeps only wallets flagged as market-maker bots; `false` drops them. Polymarket only. |
+| `exclude_bots` | boolean | No | Legacy spelling of `is_mm_bot=false`. |
+| `basis` | string | No | PnL fee basis: `gross` (default) or `net`. Affects the realized/total PnL sums in `totals`. |
+| `income` | string | No | Income display: `total` (default), `detail`, `none`. |
+| `category` | string | No | Keep only wallets whose **dominant** category equals this value: one of `Politics`, `Crypto`, `Sports`, `Science`, `Tech`, `Entertainment`, `Earnings`, `Finance`, `Geopolitics`, `World`, `Elections`, `Weather`, `Other`. Not "rank within category". Polymarket only. |
+
+## Request example
 
 <CodeGroup>
 
 ```bash cURL
-curl -G https://partner-api.bravadotrade.com/trader-analytics/leaderboard \
+curl -G "https://partner-api.bravadotrade.com/trader-analytics/leaderboard" \
   -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
   -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
   -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
@@ -167,31 +55,124 @@ curl -G https://partner-api.bravadotrade.com/trader-analytics/leaderboard \
   -d limit=20
 ```
 
-```json Response (abbreviated)
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const url = new URL("https://partner-api.bravadotrade.com/trader-analytics/leaderboard");
+url.searchParams.set("window", "30d");
+url.searchParams.set("limit", "20");
+
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/trader-analytics/leaderboard",
+    params={"window": "30d", "limit": 20},
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+```json
 {
   "window": "30d",
   "results": [
     {
       "rank": 1,
-      "trader": "0xabc123...def456",
+      "trader": "0x821dab0565ebf5b327f51db06223fdcfe01acf16",
       "username": "topPlayer",
       "avatar": "https://polymarket.com/avatars/topPlayer.png",
       "bravado_user_id": null,
       "pnl_usdc": "42580.120000",
+      "fees": "318.440000",
+      "fees_scope": "window",
       "volume_usdc": "1250000.000000",
       "trades": 218,
-      "win_rate": "0.61"
+      "win_rate": "0.61",
+      "category": "Politics",
+      "category_share": "0.73",
+      "category_basis": "window_daily"
     }
   ],
   "total": 100,
-  "has_more": true
+  "has_more": true,
+  "totals": {
+    "traders": 100,
+    "volume_usdc": "18234567890.123000",
+    "trades": 9812340,
+    "realized_pnl": "1234567.890000",
+    "unrealized_pnl": "-45678.120000",
+    "total_pnl": "1188889.770000",
+    "profitable_traders": 61,
+    "unprofitable_traders": 39
+  }
 }
 ```
 
-</CodeGroup>
+### Response fields
+
+Money fields are exact decimal **strings** — parse them with an arbitrary-precision type, never a float.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `window` | string | Echo of the applied window. |
+| `results` | array | Ranked page. Row fields below. |
+| `total` | integer \| null | Size of the candidate set after `min_trades` and the bot filter. `null` only if it could not be counted. |
+| `has_more` | boolean | `true` while `offset + results.length < total`. |
+| `totals` | object \| null | Board-wide aggregate over the same candidate set, for a stat-strip header, not paging. `null` only if it could not be computed. |
+| `results[].rank` | integer | 1-based rank in the window. |
+| `results[].trader` | string | Wallet as `0x` + 40 lowercase hex. Use it directly as the `address` of the per-trader routes. |
+| `results[].username` | string \| null | Polymarket display name, if any. |
+| `results[].avatar` | string \| null | Avatar image URL. |
+| `results[].bravado_user_id` | string \| null | Internal Bravado user id if the wallet is provisioned through Bravado. |
+| `results[].pnl_usdc` | string | Realized PnL in USDC over the window. |
+| `results[].fees` | string | Fee total scoped by `fees_scope` (alias `total_fees`). |
+| `results[].fees_scope` | string | `window` on the day windows (`7d`/`30d`/`90d`/`365d`), `all_time` on `window=all` and the sub-day windows. Read it rather than assuming `all_time`. |
+| `results[].volume_usdc` | string | USDC notional traded in the window. |
+| `results[].trades` | integer | Trade events in the window. |
+| `results[].win_rate` | string | Fraction of closed positions with positive realized PnL, `"0"`–`"1"`. |
+| `results[].category` | string \| null | Dominant category (by volume) for the board's window, or all-time on `window=all`/sub-day boards. `null` when unknown. |
+| `results[].category_share` | string \| null | `category`'s share of the wallet's own `volume_usdc`. Present only alongside `category`. |
+| `results[].category_basis` | string | Why `category` is present or absent: `all_time`, `all_time_fallback`, `window_daily`, `no_classifiable_volume`, `backfill_incomplete`, `unsupported_venue`. |
+| `results[].bravado_profile` | object | Present only for your own users: your `display_name` / `bio` for the wallet. |
+| `totals.traders` | integer | Always equals `total`. |
+| `totals.volume_usdc` / `.trades` | string / integer | Candidate-set sums. |
+| `totals.realized_pnl` / `.unrealized_pnl` / `.total_pnl` | string | Candidate-set PnL sums (respect `basis`). |
+| `totals.profitable_traders` / `.unprofitable_traders` | integer | Wallets with `total_pnl` above / below zero. |
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | — | Invalid `window`, `sort`, `order`, `limit`, `offset`, `category`, or a `category`/`sort` not available on the requested window or venue. |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached — see the `upgrade_url` in the body. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled for the partner. |
+| 429 | `RATE_LIMITED` | Per-key analytics rate bucket exceeded — honour `Retry-After`. |
+| 504 | `UPSTREAM_TIMEOUT` | The analytics service did not answer in time; retryable. |
 
 ## Related
 
-- [`GET /leaderboard/volume`](/api/analytics/leaderboard-volume) for volume-ranked results.
-- [`GET /traders/{address}`](/api/analytics/trader) for per-trader detail.
-- [Guide: Build a PnL leaderboard](/guides/pnl-leaderboard).
+<CardGroup cols={2}>
+  <Card title="Volume leaderboard" icon="chart-column" href="/api/analytics/leaderboard-volume">
+    The same board ranked by USDC volume, shares or fill count.
+  </Card>
+  <Card title="Trader profile" icon="user" href="/api/analytics/trader">
+    Full performance detail for any wallet on the board.
+  </Card>
+  <Card title="Screen in batch" icon="users" href="/api/analytics/traders-batch">
+    Headline stats for up to 50 wallets in one call.
+  </Card>
+  <Card title="API credits" icon="coins" href="/api-credits">
+    How calls are metered and priced.
+  </Card>
+</CardGroup>

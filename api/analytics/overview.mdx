@@ -1,132 +1,135 @@
 ---
-title: "Data API: Trader Analytics Reference"
+title: "Trader Analytics"
 sidebarTitle: "Overview"
-description: "The Bravado Data API provides on-chain PnL metrics, leaderboards, positions, trade logs, and formal tax statements for Polymarket wallets."
-icon:
-  name: "book-open"
-  library: "lucide"
+description: "On-chain PnL, leaderboards, positions, trade logs and formal tax statements for any Polymarket or predict.fun wallet — one HMAC credential, 1 credit a call."
+icon: "chart-line"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+Trader Analytics turns a wallet address into measured performance: realized and unrealized PnL, leaderboards, open and closed positions, a full trade log, per-category breakdowns, and formal PMWAS tax statements. Every figure is reconstructed by a share-level FIFO cost-basis engine that replays each wallet's on-chain settlement history — no off-chain estimates, no manual adjustments.
 
+<Note>
+  The same `analytics.read` credential also opens the market-wide [Combos Data](/api/combos-data/overview), [Perps Data](/products/perps-data) and [UMA resolution](/products/uma-api) surfaces, and — with an explicit venue grant — [Kalshi](/kalshi/overview) and [Market Data](/products/market-data). This page covers the wallet-analytics endpoints under `/trader-analytics`.
+</Note>
 
-The Bravado Data API surfaces trader performance data derived entirely from on-chain Polygon settlement records. Every PnL figure, position valuation, and fee total is calculated by a share-level FIFO cost-basis engine that replays each wallet's full transaction history, no off-chain estimates or manual adjustments. The base URL for all endpoints is `https://partner-api.bravadotrade.com`.
+## Base & authentication
 
-## Authentication
+```text
+https://partner-api.bravadotrade.com/trader-analytics
+```
 
-Authenticated endpoints require the three HMAC headers below. See [authentication](/authentication).
+Sign every authenticated request with your **Data API credential** (`analytics.read`) using the standard HMAC headers:
 
 ```http
-X-BRAVADO-API-KEY: <public-key>
-X-BRAVADO-TIMESTAMP: <unix-ms>
-X-BRAVADO-SIGNATURE: <signature-for-this-request>
+X-BRAVADO-API-KEY: <public key>
+X-BRAVADO-TIMESTAMP: <Unix timestamp in milliseconds>
+X-BRAVADO-SIGNATURE: <hex HMAC-SHA256 signature>
 ```
 
-## All Endpoints
+The surface is GET-only, so the body hash is always the empty-body constant. See [Authentication](/authentication) for the signing contract and [signing examples](/authentication-examples) for the `bravadoFetch` / `bravado_auth` helpers reused throughout this section. Each call costs **1 credit**; the credit ceiling answers `402` when a month's allowance is spent.
 
-| Method | Path | Description |
-| --- | --- | --- |
-| GET | [`/healthz`](/api/analytics/healthz) | Liveness probe |
-| GET | [`/leaderboard`](/api/analytics/leaderboard) | PnL leaderboard by rolling window |
-| GET | [`/leaderboard/volume`](/api/analytics/leaderboard-volume) | Volume leaderboard |
-| GET | [`/traders/{address}`](/api/analytics/trader) | Trader profile and performance summary |
-| GET | [`/traders/batch`](/api/analytics/traders-batch) | Headline performance for up to 50 wallets |
-| GET | [`/traders/{address}/pnl`](/api/analytics/trader-pnl) | Cumulative PnL time series |
-| GET | [`/traders/{address}/positions`](/api/analytics/trader-positions) | All positions (open \+ closed) |
-| GET | [`/traders/{address}/positions/active`](/api/analytics/trader-positions-active) | Active positions only |
-| GET | [`/traders/{address}/positions/closed`](/api/analytics/trader-positions-closed) | Closed positions only |
-| GET | [`/traders/{address}/trades`](/api/analytics/trader-trades) | Trade log |
-| GET | [`/traders/{address}/categories`](/api/analytics/trader-categories) | Per-category PnL and volume |
-| GET | [`/traders/{address}/usdc-balance`](/api/analytics/trader-usdc-balance) | On-chain collateral balance |
-| GET | [`/traders/{address}/statements`](/api/analytics/trader-statements) | Full §20 formal accounting statement |
-| GET | [`/traders/{address}/statements/r1`](/api/analytics/trader-statements-r1) | Form-8949-style disposition rows |
-| GET | [`/traders/{address}/metrics`](/api/analytics/trader-metrics) | Performance and fee metrics |
-| GET | [`/traders/{address}/reconciliation`](/api/analytics/trader-reconciliation) | Reconciliation certificate |
-| GET | [`/traders/{address}/tax-report`](/api/analytics/trader-tax-report) | Per-year tax summary |
-| GET | [`/entity/{owner}`](/api/analytics/entity) | Multi-wallet entity rollup |
-| GET | [`/trades`](/api/analytics/trades) | Trade log by wallet address (query param) |
+<Note>
+  `GET /healthz` and the tax surface — `/traders/{address}/tax-report`, `/traders/{address}/tax-report/8949`, `/traders/{address}/event-graph` — are **public**, GET/HEAD only, and IP-rate-limited rather than metered.
+</Note>
 
-The same credential also serves the market-wide [Combos Data API](/api/combos-data/overview) under `/v2/data/combos`: every Polymarket combo settlement, legs, stats and a combo leaderboard.
+<Warning>
+  Legacy `Authorization: Bearer <token>` credentials still work during the key-migration window and will be removed once every partner is on HMAC keys. New integrations must sign with partner keys.
+</Warning>
 
-## PnL Model
+## Endpoints
 
-Understanding how Bravado calculates PnL helps you interpret every number returned by the API.
+| Method & path | Description |
+| --- | --- |
+| [`GET /healthz`](/api/analytics/healthz) | Liveness probe (public) |
+| [`GET /leaderboard`](/api/analytics/leaderboard) | PnL leaderboard by rolling window |
+| [`GET /leaderboard/volume`](/api/analytics/leaderboard-volume) | Volume leaderboard |
+| [`GET /traders/{address}`](/api/analytics/trader) | Trader profile and performance summary |
+| [`GET /traders/batch`](/api/analytics/traders-batch) | Headline stats for up to 50 wallets |
+| [`GET /traders/{address}/pnl`](/api/analytics/trader-pnl) | Cumulative PnL time series |
+| [`GET /traders/{address}/positions`](/api/analytics/trader-positions) | Open positions (closed with `include_closed`) |
+| [`GET /traders/{address}/positions/active`](/api/analytics/trader-positions-active) | Active positions only |
+| [`GET /traders/{address}/positions/closed`](/api/analytics/trader-positions-closed) | Closed positions only |
+| [`GET /traders/{address}/trades`](/api/analytics/trader-trades) | Trade log for one wallet |
+| [`GET /traders/{address}/categories`](/api/analytics/trader-categories) | Per-category PnL and volume |
+| [`GET /traders/{address}/usdc-balance`](/api/analytics/trader-usdc-balance) | On-chain collateral balance |
+| [`GET /traders/{address}/metrics`](/api/analytics/trader-metrics) | PMWAS §20 performance metrics |
+| [`GET /traders/{address}/statements`](/api/analytics/trader-statements) | Full PMWAS §20 statement (R1–R8) |
+| [`GET /traders/{address}/statements/r1`](/api/analytics/trader-statements-r1) | Paginated R1 dispositions |
+| [`GET /traders/{address}/reconciliation`](/api/analytics/trader-reconciliation) | R8 reconciliation certificate |
+| [`GET /traders/{address}/tax-report`](/api/analytics/trader-tax-report) | Per-year tax report (public) |
+| [`GET /entity/{owner}`](/api/analytics/entity) | Multi-wallet entity rollup |
+| [`GET /positions`](/api/analytics/positions) | Positions across all indexed wallets |
+| [`GET /trades`](/api/analytics/trades) | Trade log by wallet query parameter |
 
-**Realized PnL** uses a cashflow model: proceeds from selling or redeeming shares minus the original cost to acquire them, net of fees, accounting for the full position lifecycle including partial closes and market resolution.
+Every path above also exists under `/trader-analytics/predict/*` for predict.fun, except the PMWAS statement, entity and tax routes, which are Polymarket-only.
 
-**Unrealized PnL** marks open position shares at the latest available token prices from on-chain data. This figure changes continuously as market prices move.
+## How the numbers are built
 
-**Fees** are always reported gross, as a separate line item, regardless of whether you request `basis=net`. Net basis adjusts `realized_pnl` and `total_pnl` for fee impact, but the `fees` and `total_fees` fields always show the raw fee total.
+<CardGroup cols={2}>
+  <Card title="Realized PnL" icon="circle-check">
+    FIFO-realized net profit over the full position lifecycle — trades, splits, merges and resolutions. Fees are inside proceeds and cost basis, never subtracted twice. Splits and merges do not inflate volume.
+  </Card>
+  <Card title="Unrealized PnL" icon="chart-line">
+    Open shares marked to the latest CLOB midpoint. Moves in real time with price; an unknown mark is `null`, never `0`.
+  </Card>
+  <Card title="Volume" icon="chart-column">
+    USDC notional traded, with CTF split / merge / redeem transactions excluded — true trading volume, not on-chain throughput.
+  </Card>
+  <Card title="Win rate" icon="trophy">
+    Closed positions with positive realized PnL, over all decided positions. Independent of position size.
+  </Card>
+</CardGroup>
 
-**Income** (maker rebates, liquidity rewards, referral rewards) is a separate line that is never netted into PnL. Use the `income` parameter to control how much detail you receive.
+## The `window` parameter
 
-## Common Query Parameters
+Endpoints that document `window` accept a rolling lookback.
 
-The following parameters are accepted by multiple endpoints across the API.
+| Value | Meaning |
+| --- | --- |
+| `1h` / `4h` / `24h` | Last 1 / 4 / 24 hours |
+| `7d` / `30d` / `90d` / `365d` | Last 7 / 30 / 90 / 365 days (`1y` is an alias of `365d` on `/pnl`) |
+| `all` | All-time |
 
-<ParamField query="window" default="all" type="string">
-  Rolling time window for metric calculation. Accepted values: `1h`, `4h`, `24h`, `7d`, `30d`, `90d`, `365d`, `all`.
-</ParamField>
+The window drives PnL, volume and trade counts from daily or hourly rollups. Fee totals, streaks and drawdown are always all-time regardless of `window` — they are meaningless when truncated — so read a window's own figure from `windows.<window>` rather than subtracting all-time fields.
 
-<ParamField query="basis" default="net" type="string">
-  Cost basis presentation. `net` deducts fees from realized PnL; `gross` excludes fee adjustments from PnL figures. The `fees` field is always populated regardless.
-</ParamField>
+## Conventions
 
-<ParamField query="income" default="total" type="string">
-  Income line-item detail. `total` returns a single aggregated income figure; `detail` breaks income into `maker_rebate`, `reward_income`, and `liquidity_reward`; `none` omits income entirely. The `detail` option is available on all-time queries only.
-</ParamField>
-
-## Numeric Types
-
-All monetary values (PnL, volume, prices, balances) are returned as **JSON strings** to preserve decimal precision. Parse them with an arbitrary-precision decimal library before performing arithmetic.
-
-```json
-{
-  "realized_pnl": "1842.503291",
-  "fees": "24.110000"
-}
-```
-
-## Wallet Addresses
-
-All `{address}` path parameters accept Polygon EOA addresses in `0x…` format. Matching is **case-insensitive**. You may pass checksummed or lowercase addresses interchangeably.
-
-## Timestamps
-
-Timestamp fields are **Unix seconds integers** unless the field name indicates otherwise (for example, fields ending in `_at` may be RFC 3339 strings). Check individual endpoint documentation for field-level details.
+- **Money is a string.** PnL, volume, prices and balances are exact decimal strings. Parse with an arbitrary-precision decimal type; a float silently rounds large values.
+- **Unknown is never zero.** A value the engine cannot compute is `null` with a provenance sibling (`*_source`, `*_basis`, `*_status`). A `null` is not a `0`.
+- **Addresses are case-insensitive.** `{address}` accepts a checksummed or lowercase `0x…` wallet, and the `0x` prefix is optional — a bare 40-hex address, as returned in leaderboard rows, is treated identically.
+- **Timestamps vary by field.** Most are Unix seconds; some position fields are Unix **milliseconds**, and `*_at` string fields are RFC 3339. Each endpoint page states the unit per field.
 
 ## Errors
 
-All error responses follow a consistent shape with an appropriate HTTP status code.
-
-```json
-{
-  "error": "wallet not found"
-}
-```
-
-Common status codes:
+Every endpoint returns `{"error": "...", "code": "..."}` (some edge-validation `400`s omit `code`). Common statuses:
 
 | Status | Meaning |
 | --- | --- |
-| `400` | Bad request, invalid parameter value |
-| `401` | Missing or invalid HMAC credentials |
-| `404` | Resource not found (wallet has no recorded activity) |
-| `503` | Data not yet available for this wallet, retry in a few minutes |
+| 400 | Invalid parameter value. |
+| 401 | Missing or invalid HMAC credentials. |
+| 402 | Credit ceiling reached (`CREDIT_LIMIT_REACHED`). |
+| 403 | Missing `analytics.read` scope or venue not enabled. |
+| 404 | Resource absent for this wallet (e.g. no computed statement). |
+| 429 | Rate bucket exceeded — honour `Retry-After`. |
+| 503 | Data not yet available for this wallet — retry shortly. |
+| 504 | Upstream timeout (`UPSTREAM_TIMEOUT`); retryable. |
 
-## Liveness Probe
+<Note>
+  Modules are thin forwarders: the upstream status and body are returned **verbatim**. An upstream `501 not_implemented` is answered `404 NOT_IMPLEMENTED`, because the DigitalOcean edge rewrites every 5xx body to an HTML page — so a code-less HTML `504` is an *unknown* outcome, not a confirmed failure. Retry with the same idempotency key.
+</Note>
 
-You can verify API availability without authentication using the health endpoint.
+## Start here
 
-```bash
-curl https://partner-api.bravadotrade.com/trader-analytics/healthz
-```
-
-```json
-{
-  "ok": true,
-  "ts": "2025-01-15T12:00:00Z"
-}
-```
-
-`ts` is an RFC 3339 UTC timestamp. This endpoint requires no `Authorization` header and returns `200` when the service is healthy.
+<CardGroup cols={2}>
+  <Card title="Data API overview" icon="chart-line" href="/products/data-api">
+    What the Data API is, the products under it, credits and onboarding.
+  </Card>
+  <Card title="Authentication" icon="key" href="/authentication">
+    The HMAC signing contract and drop-in helpers.
+  </Card>
+  <Card title="PnL leaderboard" icon="ranking-star" href="/api/analytics/leaderboard">
+    The most common first call — ranked wallets in one request.
+  </Card>
+  <Card title="Trader profile" icon="user" href="/api/analytics/trader">
+    Everything about one wallet, from PnL to streaks.
+  </Card>
+</CardGroup>

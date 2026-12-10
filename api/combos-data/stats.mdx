@@ -1,219 +1,170 @@
 ---
-title: "GET /v2/data/combos/stats: Combo Stats"
+title: "Combo stats"
 sidebarTitle: "/combos/stats"
-api: "GET /v2/data/combos/stats"
-description: "Aggregate combo activity over a window: volume, trades, traders, combos, average legs, largest trade, resolutions, realized PnL and the most common leg markets."
+description: "Venue-wide combo aggregates over a window: volume, settlements, unique traders and combos, average trade size and legs, the largest trade, resolution counts, realized PnL where calculable, and the markets most often used as legs."
+icon: "chart-bar"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
+A single aggregate of Polymarket combo activity over a rolling window or an explicit range, computed over the taker (settlement) rows. It reports volume, settlements, unique traders and combos, average trade notional and legs per combo, the largest single trade, resolution counts, realized PnL where calculable, and the underlying markets that appear most often as legs.
+
+<Note>
+  `window=all` (the default) aggregates the whole fill table, so the answer is served from a short-lived shared cache. A cached `window.end` is the time the answer was **computed**, which is the honest statement of what it covers.
+</Note>
+
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/v2/data/combos/stats
+https://partner-api.bravadotrade.com/v2/data
 ```
 
-Answers are cached per window for 60 seconds; a cached answer's `window.end` is the time it was computed.
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-<Warning>
-  `window=all` (the default) scans the whole tape. A cold call can take tens of seconds, once per cache period. Pass a bounded `window` or explicit `start_time` / `end_time` when latency matters.
-</Warning>
+## Request
 
-### Query Parameters
+| Method & path | Description |
+| --- | --- |
+| `GET /combos/stats` | Aggregate combo analytics |
 
-<ParamField query="window" default="all" type="string">
-  Rolling window ending now. One of `24h`, `7d`, `30d`, `all`. Ignored when `start_time` or `end_time` is given.
-</ParamField>
+## Parameters
 
-<ParamField query="start_time" type="string">
-  Explicit window start. ISO-8601, or epoch seconds / milliseconds.
-</ParamField>
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `window` | string | No | Rolling window ending now: `24h`, `7d`, `30d` or `all`. Default `all`. |
+| `start_time` | string | No | Explicit range start; overrides `window`. ISO-8601, or epoch seconds / milliseconds. |
+| `end_time` | string | No | Explicit range end; overrides `window`. Same formats. |
 
-<ParamField query="end_time" type="string">
-  Explicit window end. Same formats as `start_time`.
-</ParamField>
+## Request example
 
-### Response
+<CodeGroup>
 
-<ResponseField name="venue" type="string">
-  Always `polymarket`.
-</ResponseField>
+```bash cURL
+curl -G "https://partner-api.bravadotrade.com/v2/data/combos/stats" \
+  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
+  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
+  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
+  -d window=30d
+```
 
-<ResponseField name="window" type="object">
-  `start` (ISO-8601 or `null` for all time) and `end` (ISO-8601) actually used.
-</ResponseField>
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
 
-<ResponseField name="total_volume" type="string">
-  Sum of taker notional in the window, decimal string.
-</ResponseField>
+const url = new URL("https://partner-api.bravadotrade.com/v2/data/combos/stats");
+url.searchParams.set("window", "30d");
 
-<ResponseField name="total_trades" type="integer">
-  Settlements (taker fills) in the window.
-</ResponseField>
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
 
-<ResponseField name="unique_traders" type="integer">
-  Distinct taker wallets.
-</ResponseField>
+```python Python
+from bravado_auth import session as http
 
-<ResponseField name="unique_combos" type="integer">
-  Distinct combos traded.
-</ResponseField>
+res = http.get(
+    "https://partner-api.bravadotrade.com/v2/data/combos/stats",
+    params={"window": "30d"},
+)
+res.raise_for_status()
+print(res.json())
+```
 
-<ResponseField name="average_trade_notional" type="string | null">
-  `total_volume / total_trades`. `null` when there are no trades.
-</ResponseField>
+</CodeGroup>
 
-<ResponseField name="average_legs_per_combo" type="string | null">
-  Mean leg count over the combos traded in the window, one weight per combo (a 2-leg combo with a hundred settlements weighs the same as a 10-leg combo with one).
-</ResponseField>
+## Response
 
-<ResponseField name="largest_trade" type="object | null">
-  The settlement with the highest `notional`, as a [ComboTrade](/api/combos-data/trades#response).
-</ResponseField>
+Money and shares are exact decimal **strings**. The values below are illustrative.
 
-<ResponseField name="resolution_counts" type="object">
-  Combos traded in the window, by their resolution now: `win`, `loss`, `partial`, `unresolved`.
-</ResponseField>
-
-<ResponseField name="realized_pnl" type="object">
-  Taker-side PnL on resolved combos: `resolved_trades` (integer) and `total` (decimal string).
-</ResponseField>
-
-<ResponseField name="top_leg_markets" type="array">
-  The ten underlying markets that appear most often as legs of combos traded in the window. Each: `condition_id`, `question`, `slug`, `combo_count`, `trade_count`.
-</ResponseField>
-
-<ResponseExample>
-
-```json 200
+```json
 {
   "venue": "polymarket",
-  "window": {
-    "start": "2026-10-18T09:00:00.000Z",
-    "end": "2026-10-19T09:00:00.000Z"
-  },
-  "total_volume": "565756.750000",
-  "total_trades": 6835,
-  "unique_traders": 2258,
-  "unique_combos": 1904,
-  "average_trade_notional": "82.774000",
-  "average_legs_per_combo": "3.41",
+  "window": { "start": "2026-09-19T12:00:00.000Z", "end": "2026-10-19T12:00:00.000Z" },
+  "total_volume": "1284500.250000",
+  "total_trades": 9821,
+  "unique_traders": 1430,
+  "unique_combos": 612,
+  "average_trade_notional": "130.780000",
+  "average_legs_per_combo": "3.1400",
   "largest_trade": {
-    "trade_id": "0x7f1e...c0:3",
-    "tx_hash": "0x7f1e...c0",
-    "log_index": 3,
-    "block_number": 95620114,
-    "timestamp": 1792436405000,
-    "block_time": "2026-10-19T09:00:05.000Z",
+    "trade_id": "0xabc...def:17",
+    "tx_hash": "0xabc...def",
+    "log_index": 17,
+    "block_number": 61234567,
+    "timestamp": 1760864525000,
+    "block_time": "2026-10-19T09:12:05.000Z",
     "venue": "polymarket",
-    "combo_id": "0x03a1...9f",
-    "wallet": "0xabc123...def456",
-    "counterparty": "0xe333...00Aa",
+    "combo_id": "0x03a1c9f0a2b4d6e8fa0c2e4a6c8e0a2c4e6a8c0e2a4c6e8a0c2e4a6c8e9f",
+    "wallet": "0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+    "counterparty": "0x4bfb41d5b3570defd03c39a9a4d8de6bd8b8982e",
     "role": "taker",
     "side": "BUY",
     "outcome_index": 0,
     "outcome": "YES",
     "leg_count": 3,
-    "legs": [
-      {
-        "leg_index": 0,
-        "position_id": "56780000...",
-        "condition_id": "0x01b2...00",
-        "gamma_condition_id": "0x9c3d...",
-        "outcome_index": 0,
-        "outcome": "Yes",
-        "question": "Will the Lakers win on Sunday?",
-        "slug": "lakers-win-sunday",
-        "market_id": "4058840",
-        "event_slug": "nba-sunday",
-        "event_title": "NBA Sunday",
-        "payout_fraction": null
-      },
-      {
-        "leg_index": 1,
-        "position_id": "56781111...",
-        "condition_id": "0x02c4...00",
-        "gamma_condition_id": "0x7a11...",
-        "outcome_index": 0,
-        "outcome": "Yes",
-        "question": "Will the Celtics win on Sunday?",
-        "slug": "celtics-win-sunday",
-        "market_id": "4058841",
-        "event_slug": "nba-sunday",
-        "event_title": "NBA Sunday",
-        "payout_fraction": null
-      },
-      {
-        "leg_index": 2,
-        "position_id": "56782222...",
-        "condition_id": "0x03d6...00",
-        "gamma_condition_id": "0x5e90...",
-        "outcome_index": 0,
-        "outcome": "No",
-        "question": "Will the Knicks win on Sunday?",
-        "slug": "knicks-win-sunday",
-        "market_id": "4058842",
-        "event_slug": "nba-sunday",
-        "event_title": "NBA Sunday",
-        "payout_fraction": null
-      }
-    ],
-    "price": "0.14000000",
-    "shares": "30000.000000",
-    "notional": "4200.000000",
-    "fee": "18.060000",
-    "max_payout": "30000.000000",
+    "legs": [],
+    "price": "0.08000000",
+    "shares": "50000.000000",
+    "notional": "4000.000000",
+    "fee": "8.000000",
+    "max_payout": "50000.000000",
     "status": "unresolved",
     "realized_pnl": null,
     "builder": null
   },
-  "resolution_counts": {
-    "win": 212,
-    "loss": 1130,
-    "partial": 4,
-    "unresolved": 558
-  },
-  "realized_pnl": {
-    "resolved_trades": 4810,
-    "total": "-61240.120000"
-  },
+  "resolution_counts": { "win": 210, "loss": 180, "partial": 22, "unresolved": 200 },
+  "realized_pnl": { "resolved_trades": 6120, "total": "48210.500000" },
   "top_leg_markets": [
     {
-      "condition_id": "0x01b2...00",
+      "condition_id": "0x01b2000000000000000000000000000000000000000000000000000000000000",
       "question": "Will the Lakers win on Sunday?",
       "slug": "lakers-win-sunday",
-      "combo_count": 96,
-      "trade_count": 410
-    },
-    {
-      "condition_id": "0x02c4...00",
-      "question": "Will the Celtics win on Sunday?",
-      "slug": "celtics-win-sunday",
-      "combo_count": 71,
-      "trade_count": 288
+      "combo_count": 58,
+      "trade_count": 740
     }
   ]
 }
 ```
 
-</ResponseExample>
+### Response fields
 
-### Errors
+| Field | Type | Description |
+| --- | --- | --- |
+| `venue` | string | Always `polymarket`. |
+| `window.start` | string \| null | Range start, ISO-8601; `null` for `window=all`. |
+| `window.end` | string | Range end, ISO-8601 — the time the answer was computed. |
+| `total_volume` | string | Total taker notional over the window (decimal). |
+| `total_trades` | integer | Settlements (taker fills) in the window. |
+| `unique_traders` | integer | Distinct taker wallets. |
+| `unique_combos` | integer | Distinct combos traded. |
+| `average_trade_notional` | string \| null | Mean taker notional; `null` with no trades. |
+| `average_legs_per_combo` | string \| null | Mean leg count per combo traded (per combo, not per trade); `null` with no trades. |
+| `largest_trade` | object \| null | The single largest trade by notional, or `null` with no trades. Same fields as a [`/combos/trades`](/api/combos-data/trades#response-fields) row. |
+| `resolution_counts` | object | Combos traded in the window by resolution at read time: `win`, `loss`, `partial`, `unresolved`. |
+| `realized_pnl.resolved_trades` | integer | Taker fills on resolved combos. |
+| `realized_pnl.total` | string | Summed taker-side realized PnL on resolved combos, where calculable (decimal). |
+| `top_leg_markets` | array | Up to 10 markets most used as legs in the window. Each: `condition_id` (padded V2 id), `question`, `slug` (nullable), `combo_count`, `trade_count`. |
 
-| Status | When |
-| --- | --- |
-| `400 Bad Request` | `INVALID_WINDOW` or `INVALID_TIME` |
-| `401 Unauthorized` | Missing or invalid HMAC credentials, or not a Data API key |
-| `429 Too Many Requests` | Rate limit exceeded, see `Retry-After` header |
+## Errors
 
-### Example
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `INVALID_TIME`, `INVALID_WINDOW` | A parameter is malformed or `window` is unknown. |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE` | Key lacks `analytics.read`. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
 
-<CodeGroup>
+## Related
 
-```bash cURL
-curl -G https://partner-api.bravadotrade.com/v2/data/combos/stats \
-  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
-  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
-  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
-  -d window=24h
-```
-
-</CodeGroup>
+<CardGroup cols={2}>
+  <Card title="Combo leaderboard" icon="trophy" href="/api/combos-data/leaderboard">
+    The traders behind the volume.
+  </Card>
+  <Card title="List combos" icon="list" href="/api/combos-data/list">
+    The combos counted in these aggregates.
+  </Card>
+  <Card title="Combo trades" icon="arrow-left-right" href="/api/combos-data/trades">
+    The individual fills behind the totals.
+  </Card>
+  <Card title="Overview" icon="layers" href="/api/combos-data/overview">
+    Identifiers, the counting rule and numeric conventions.
+  </Card>
+</CardGroup>

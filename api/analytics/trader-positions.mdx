@@ -1,117 +1,189 @@
 ---
-title: "GET /traders/{address}/positions: All Positions"
+title: "Open positions"
 sidebarTitle: "/traders/{address}/positions"
-api: "GET /trader-analytics/traders/{address}/positions"
-description: "Open and closed positions for the wallet, paginated."
+description: "Open positions for one wallet — shares, cost basis, live marks and unrealized PnL — with closed history available on request."
+icon: "layer-group"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+Returns one wallet's positions: open holdings by default, with settled and closed history available by passing `include_closed=true`. Each row carries shares, cost basis, a live mark, realized and unrealized PnL, and the provenance of every figure — an unknown mark or cost is `null`, never `0`. Fetch each subset directly with [`/positions/active`](/api/analytics/trader-positions-active) and [`/positions/closed`](/api/analytics/trader-positions-closed).
 
+<Note>
+  This per-wallet route pages with `offset` over a live set. To enumerate a wallet exactly — without skipping or repeating a row that moves mid-walk — page the cursor route [`GET /positions?wallet=...&status=open`](/api/analytics/positions) instead, which is the canonical, integer-exact positions surface.
+</Note>
 
-Returns open and closed positions for the wallet. Use [/positions/active](/api/analytics/trader-positions-active) or [/positions/closed](/api/analytics/trader-positions-closed) to fetch each subset directly.
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/trader-analytics/traders/{address}/positions
+https://partner-api.bravadotrade.com/trader-analytics
 ```
 
-### Path Parameters
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the drop-in [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-<ParamField path="address" type="string" required>
-  Wallet address: `0x` followed by 40 hex characters.
-</ParamField>
+## Request
 
-### Query Parameters
+| Method & path | Description |
+| --- | --- |
+| `GET /traders/{address}/positions` | Polymarket positions for one wallet |
+| `GET /predict/traders/{address}/positions` | The same over the predict.fun venue |
 
-<ParamField query="limit" type="integer" default="100">
-  Page size, 1 to 1000. A value outside that range returns `400`.
-</ParamField>
+## Parameters
 
-<ParamField query="offset" type="integer" default="0">
-  Number of positions to skip. Page with `limit` and `offset` until `positions` is shorter than `limit`. Offset paging runs over a live set: if the wallet's positions open, close or re-rank between two requests, a row can be skipped or returned twice. For an exact enumeration use the cursor route, [`GET /positions?wallet=...&status=open`](/api/analytics/positions), which resumes after the last row served.
-</ParamField>
+### Path
 
-<ParamField query="include_closed" default="true" type="boolean">
-  When `false`, returns only open positions (equivalent to `/positions/active`).
-</ParamField>
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `address` | string | Yes | Wallet as `0x` + 40 hex. Case-insensitive; the `0x` prefix is optional. |
 
-<ParamField query="include_uncatalogued" default="false" type="string">
-  `true` or `false`; any other value returns `400` with `"code": "invalid_include_uncatalogued"`. Also lists held tokens that are not in the market catalogue and have no mark (`identity_source` `uncatalogued`, `mark_source` `unknown`, null `mark_price_cents`, `value_usdc` and `unrealized_pnl`). By default they are left out of `positions` and `total` and counted in `uncatalogued_count`.
-</ParamField>
+### Query
 
-### Response: Uncatalogued positions
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `limit` | integer | No | Page size, 1–1000. Default 100. Out of range is `400`. |
+| `offset` | integer | No | Positions to skip. Default 0. Page until `positions` is shorter than `limit`. Offset paging runs over a live set — a row can be skipped or repeated if positions change between requests; for exact enumeration use the [`/positions`](/api/analytics/positions) cursor. |
+| `include_closed` | boolean | No | Default `true` (open **and** closed). `false` returns open only (equivalent to [`/positions/active`](/api/analytics/trader-positions-active)). |
+| `include_uncatalogued` | string | No | `true` / `false` (default `false`); any other value is `400 invalid_include_uncatalogued`. Also lists held tokens with no catalogue row and no mark (`identity_source` `uncatalogued`, `mark_source` `unknown`, null price/value); otherwise they are excluded from `positions`/`total` and counted in `uncatalogued_count`. |
 
-The `identity_source` row field is described in the position fields table below.
+## Request example
 
-<ResponseField name="uncatalogued_count" type="integer">Held tokens that are not in the market catalogue and have no mark, over the wallet's whole open list regardless of paging. A subset of `unpriced_positions`. Omitted when the open list is unknown (`open_value_source` is set).</ResponseField>
+<CodeGroup>
 
- 
+```bash cURL
+curl -G "https://partner-api.bravadotrade.com/trader-analytics/traders/0x821dab0565ebf5b327f51db06223fdcfe01acf16/positions" \
+  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
+  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
+  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
+  -d include_closed=false \
+  -d limit=50
+```
 
-### Response
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
 
-<ResponseField name="trader" type="string" required>The wallet, as requested.</ResponseField>
-<ResponseField name="positions" type="array" required>Position rows. Same row shape as the [field reference](/api/analytics/trader-positions#response-position-fields).</ResponseField>
-<ResponseField name="total" type="integer" required>Number of positions before paging.</ResponseField>
-<ResponseField name="limit" type="integer" required>The page size applied.</ResponseField>
-<ResponseField name="offset" type="integer" required>The offset applied.</ResponseField>
-<ResponseField name="unpriced_positions" type="integer" required>Open positions with an unknown mark, over the whole list before paging (0 included). It equals the number of open rows whose `mark_source` is `unknown`; those rows are listed with null mark and value, never valued at `0`. The profile (`GET /traders/{address}`) does not serve this count.</ResponseField>
-<ResponseField name="unbooked_activity" type="object" required>
-  Disclosure of activity the positions and PnL on this response do **not** include. Same block as on [`GET /traders/{address}`](/api/analytics/trader#response). Always present; never `null`, and never an empty object. Until Polymarket Protocol V2 Binary and NegRisk (module 1 and 2) fills are booked, every figure for a wallet that traded those markets omits those fills, and this block says how many.
+const address = "0x821dab0565ebf5b327f51db06223fdcfe01acf16";
+const url = new URL(`https://partner-api.bravadotrade.com/trader-analytics/traders/${address}/positions`);
+url.searchParams.set("include_closed", "false");
+url.searchParams.set("limit", "50");
 
-  <Expandable title="unbooked_activity fields">
-    <ResponseField name="status" type="string">
-      `unbooked`: fills exist that the figures omit (see `sources`). `none`: this wallet has no such fills. `unknown`: the source could not be read, so whether fills are omitted is unknown (this is never served as `none`). `not_applicable`: the venue has no such activity (predict.fun has no Protocol V2 modules), or the address is not a valid wallet.
-    </ResponseField>
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
 
-    <ResponseField name="sources" type="array">
-      Empty unless `status` is `unbooked`. Then one object: `source` (`pv2_module`), `modules` (`[1, 2]`), `fills` (fills omitted from the figures), `captured_fills` (all module 1/2 fills the wallet made as maker, booked or not), `binary_fills` and `negrisk_fills` (they split `captured_fills`, not `fills`), `first_ts` and `last_ts` (unix seconds of the earliest and latest omitted fill), and `reason`. `fills` can be lower than the true number of omitted fills, never higher: a fill counts as booked when the wallet has a buy or sell book entry in the same transaction (a transfer, convert or redeem entry does not count), so a `none` means no transaction with such a fill lacks one, not proof that every fill is booked.
-    </ResponseField>
+```python Python
+from bravado_auth import session as http
 
-    <ResponseField name="reason" type="string">
-      Present only when `status` is `unknown` or `not_applicable`: why.
-    </ResponseField>
+address = "0x821dab0565ebf5b327f51db06223fdcfe01acf16"
+res = http.get(
+    f"https://partner-api.bravadotrade.com/trader-analytics/traders/{address}/positions",
+    params={"include_closed": "false", "limit": 50},
+)
+res.raise_for_status()
+print(res.json())
+```
 
-    <ResponseField name="as_of" type="integer">
-      Unix seconds of the snapshot the answer was read from. Refreshed every five minutes; a fill newer than `as_of` may not be counted yet.
-    </ResponseField>
-  </Expandable>
-</ResponseField>
+</CodeGroup>
 
-### Response: Position Fields
+## Response
 
-Each element of `positions` has these fields. Open rows are the wallet's current holdings; closed rows are positions it no longer holds.
+Money and share fields are exact decimal **strings** — parse with a decimal type, never a float.
 
-| Field | Type | Meaning |
-|---|---|---|
+```json
+{
+  "trader": "0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+  "positions": [
+    {
+      "token_id": "7390346044733703673979810981713454788217262553112973580159592257689325355057",
+      "market_id": "2243308",
+      "question": "Will BTC close above $95,000 on Dec 31?",
+      "outcome": "No",
+      "category": "Crypto",
+      "shares": "5155.920902",
+      "avg_cost_cents": "86.58",
+      "mark_price_cents": "89.15",
+      "value_usdc": "4596.503484",
+      "unrealized_pnl": "132.323190",
+      "realized_pnl": "0.000000",
+      "mark_source": "quote",
+      "mark_ts": 1795693341,
+      "identity_source": "catalogue",
+      "roi_pct": 2.96,
+      "open_shares": "5155.920902",
+      "resolved_unredeemed_shares": "0.000000",
+      "first_open_ts": 1786203454
+    }
+  ],
+  "total": 1170,
+  "limit": 50,
+  "offset": 0,
+  "unpriced_positions": 0,
+  "uncatalogued_count": 0,
+  "unbooked_activity": {
+    "status": "none",
+    "sources": [],
+    "as_of": 1795694073
+  }
+}
+```
+
+### Response fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `trader` | string | The wallet, normalised to lowercase `0x`. |
+| `positions` | array | Position rows (fields below). |
+| `total` | integer | Positions before paging. |
+| `limit` / `offset` | integer | Page size and offset applied. |
+| `unpriced_positions` | integer | Open positions with an unknown mark, over the whole list (`mark_source` `unknown`); listed with null mark and value, never `0`. The [profile](/api/analytics/trader) does not serve this count. |
+| `uncatalogued_count` | integer | Held tokens with no catalogue row and no mark, over the whole open list regardless of paging. A subset of `unpriced_positions`. Omitted when the open list is unknown (`open_value_source` set). |
+| `unbooked_activity` | object | Disclosure of activity the figures omit. Same block as on the [trader profile](/api/analytics/trader). Always present. |
+
+#### Position row fields
+
+Open rows are current holdings; closed rows are positions the wallet no longer holds.
+
+| Field | Type | Description |
+| --- | --- | --- |
 | `token_id` | string | Decimal ERC-1155 token id. |
-| `market_id`, `question`, `outcome`, `category` | string | The market the token belongs to. Absent when the token is not in the market catalogue (`identity_source` `uncatalogued`): unknown, not empty. |
-| `shares` | string | Number of shares in the position, decimal. |
-| `avg_cost_cents` | string | Average cost per share in cents of the remaining position; `"0"` when no cost basis is recorded. |
-| `mark_price_cents` | string or null | Open: the current mark in cents; `null` when `mark_source` is `unknown`. Closed: the exit price (volume-weighted). |
-| `value_usdc` | string or null | Open: `shares` at the mark; `null` when the mark is unknown, never `"0"`. Closed: `"0"`. |
-| `unrealized_pnl` | string or null | Open: unrealized profit and loss; `null` when the mark is unknown. Closed: `"0"`. |
-| `realized_pnl` | string | Realized profit and loss on this token. |
-| `mark_source` | string | Open rows: `resolution`, `quote`, `trade` or `unknown`, the rung of the mark ladder the mark came from. Absent on closed rows and on PMWAS-cohort wallets. |
-| `mark_ts` | integer | Unix seconds of the quote or trade the mark rests on. Absent for `resolution` and `unknown`. |
-| `identity_source` | string | Open rows: `catalogue`, or `uncatalogued` when the held token has no row in the market catalogue. Present on every open row, including PMWAS-cohort wallets. Absent on closed rows. |
-| `roi_pct` | number or null | Return on investment in percent; `null` when the cost basis is zero or the mark is unknown. |
-| `open_shares`, `resolved_unredeemed_shares` | string | Open rows on Polymarket: `shares` split into what is still open and what resolved while the wallet still holds the tokens. Absent on predict.fun, on PMWAS-cohort wallets and on closed rows. |
+| `market_id`, `question`, `outcome`, `category` | string | The market the token belongs to. Absent when uncatalogued (`identity_source` `uncatalogued`): unknown, not empty. |
+| `shares` | string | Shares in the position, decimal. |
+| `avg_cost_cents` | string | Average cost per remaining share, in cents; `"0"` when no cost basis is recorded. |
+| `mark_price_cents` | string \| null | Open: current mark in cents; `null` when `mark_source` is `unknown`. Closed: the volume-weighted exit price. |
+| `value_usdc` | string \| null | Open: `shares` at the mark; `null` when the mark is unknown, never `"0"`. Closed: `"0"`. |
+| `unrealized_pnl` | string \| null | Open: unrealized PnL; `null` when the mark is unknown. Closed: `"0"`. |
+| `realized_pnl` | string | Realized PnL on this token. |
+| `mark_source` | string | Open rows: `resolution`, `quote`, `trade` or `unknown` — the rung of the mark ladder used. Absent on closed rows and PMWAS-cohort wallets. |
+| `mark_ts` | integer | Unix seconds of the quote or trade the mark rests on. Absent for `resolution`/`unknown`. |
+| `identity_source` | string | Open rows: `catalogue`, or `uncatalogued` when the token has no catalogue row. Present on every open row. Absent on closed rows. |
+| `roi_pct` | number \| null | Return on investment, percent; `null` when cost basis is zero or the mark is unknown. |
+| `open_shares`, `resolved_unredeemed_shares` | string | Polymarket open rows: `shares` split into still-open and resolved-but-unredeemed. Absent on predict.fun, PMWAS-cohort wallets and closed rows. |
 | `first_open_ts` | integer | Unix seconds the position was opened. Closed rows and PMWAS-cohort open rows; absent when no acquisition is recorded. |
 | `closed_at` | integer | Unix seconds of the final disposal. Closed rows only. |
 
 ## Errors
 
-Errors return `{"error": "...", "code": "..."}`.
-
-| Status | `code` | Meaning |
-|---|---|---|
+| Status | Code | Meaning |
+| --- | --- | --- |
 | 400 | `invalid_include_uncatalogued` | `include_uncatalogued` was not `true` or `false`. |
+| 400 | — | Invalid `limit` or `offset`. |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or venue not enabled. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 504 | `UPSTREAM_TIMEOUT` | Analytics service did not answer in time; retryable. |
 
-### Example
+## Related
 
-```bash cURL
-curl -G https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../positions \
-  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
-  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
-  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
-  -d limit=50
-```
+<CardGroup cols={2}>
+  <Card title="Active positions" icon="circle-dot" href="/api/analytics/trader-positions-active">
+    Open positions only.
+  </Card>
+  <Card title="Closed positions" icon="circle-check" href="/api/analytics/trader-positions-closed">
+    Settled and exited positions, keyset-paginated.
+  </Card>
+  <Card title="Positions across all wallets" icon="table-list" href="/api/analytics/positions">
+    The integer-exact, cursor-paginated positions surface.
+  </Card>
+  <Card title="Trader profile" icon="user" href="/api/analytics/trader">
+    Headline PnL, volume and streaks for the wallet.
+  </Card>
+</CardGroup>

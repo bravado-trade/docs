@@ -1,101 +1,169 @@
 ---
 title: "Volume charts"
-sidebarTitle: "Volume charts"
-description: "Hourly, daily or weekly traded volume for one Polymarket wallet or one market. Predexon-compatible names, with the volume basis, exchange scope and effective bucket range stated in every response."
+sidebarTitle: "/volume-chart"
+description: "Hourly, daily or weekly traded volume for one Polymarket wallet or one market. Each response states its volume basis — the two charts measure different things — with start_time and end_time required."
+icon: "chart-column"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
+Two charts share one parameter set: a **wallet's** volume and a **market's** volume, bucketed by hour, day or week (UTC whole buckets; weeks start Monday). Fixed to Polymarket, no `venue` parameter. The two charts sum different things — read `volume_basis` before comparing them.
 
-Two charts share one parameter set: a **wallet's** volume and a **market's** volume, bucketed by hour, day or week. Both routes take your **Data API** credential (`analytics.read`). Each successful response costs **1 API credit**.
+## Base & authentication
 
-- **Venue: Polymarket only.** There is no `venue` parameter.
-- **Exchange scope: CTF Exchange V1 and V2** (`exchange_scope: "ctf_v1_v2"`). ExchangeV3 (combo) fills are not included yet.
-- **The two charts measure different things.** Read `volume_basis` before you compare them. See [Volume basis](#volume-basis).
-- **Predexon-compatible names.** `data[]` with `timestamp`, `total_volume`, `buy_volume` / `sell_volume` (wallet), `yes_volume` / `no_volume` (market) and `trades_count`, plus the echoed `granularity`, `start_time` and `end_time`. The other fields are additions.
+```text
+https://partner-api.bravadotrade.com/v2/polymarket
+```
 
-### Shared parameters
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-| Parameter | Rule |
+## Request
+
+| Method & path | Description |
 | --- | --- |
-| `granularity` | `hour` (default), `day` or `week`. Buckets are whole UTC hours, days, or weeks starting Monday. |
-| `start_time` | **Required.** Range start in unix **seconds**. It is floored to a bucket boundary. |
-| `end_time` | **Required.** Range end in unix **seconds**. It is ceiled to a bucket boundary. Must be after `start_time`. |
+| `GET /wallet/volume-chart/{wallet}` | One wallet's volume over time |
+| `GET /volume-chart/{condition_id}` | One market's volume over time |
 
-The range is capped per granularity: **hour 90 days, day 366 days, week 1096 days**. A wider range is refused with `400`. It is never truncated. Empty buckets are returned as zeros, and the newest bucket can be partial. The response echoes the times you requested in `start_time` / `end_time`, and the bucket range actually served in `bucket_start_time` / `bucket_end_time`.
+## Parameters
 
-Unknown query parameters, and parameters given twice, are refused with `400`. They are never ignored.
+### Path
 
-## `GET /v2/polymarket/wallet/volume-chart/{wallet}`
-
-```text
-GET https://partner-api.bravadotrade.com/v2/polymarket/wallet/volume-chart/{wallet}?granularity=day&start_time=1793404800&end_time=1794009600
-```
-
-<ParamField path="wallet" type="string" required>Wallet address: `0x` followed by 40 hex characters.</ParamField>
-<ParamField query="granularity" type="string" default="hour">`hour`, `day` or `week`.</ParamField>
-<ParamField query="start_time" type="integer" required>Range start, unix seconds.</ParamField>
-<ParamField query="end_time" type="integer" required>Range end, unix seconds.</ParamField>
-
-<ResponseField name="wallet_address" type="string" required>The wallet (lowercase `0x`).</ResponseField>
-<ResponseField name="granularity" type="string" required>The bucket width applied.</ResponseField>
-<ResponseField name="start_time · end_time" type="integer" required>The times you requested, echoed.</ResponseField>
-<ResponseField name="bucket_start_time · bucket_end_time" type="integer" required>The whole-bucket range actually served (start floored, end ceiled).</ResponseField>
-<ResponseField name="data" type="array" required>One point per bucket, oldest first: `timestamp` (bucket start), `total_volume`, `buy_volume`, `sell_volume`, `trades_count`.</ResponseField>
-<ResponseField name="venue" type="string" required>Always `polymarket`.</ResponseField>
-<ResponseField name="exchange_scope" type="string" required>Always `ctf_v1_v2`.</ResponseField>
-<ResponseField name="volume_basis" type="string" required>Always `wallet_clob_fills`. See [Volume basis](#volume-basis).</ResponseField>
-<ResponseField name="trades_count_basis" type="string" required>Always `on_chain_fact_rows`: `trades_count` counts every on-chain event row of the wallet, including split, merge, convert and redeem rows that are not volume. It can exceed the wallet's number of CLOB fills.</ResponseField>
-<ResponseField name="buy_sell_split_source" type="string" required>Always `unavailable`: `buy_volume` and `sell_volume` are `null` in every point. The volume is real. Only the buy/sell split is not served yet. Do not read `null` as zero buying or selling.</ResponseField>
-<ResponseField name="source" type="string" required>The rollup that was read: `pm_wallet_hourly` for `hour`, `pm_wallet_daily` for `day` and `week`.</ResponseField>
-
-## `GET /v2/polymarket/volume-chart/{condition_id}`
-
-```text
-GET https://partner-api.bravadotrade.com/v2/polymarket/volume-chart/{condition_id}?granularity=hour&start_time=1794096000&end_time=1794182400
-```
-
-<ParamField path="condition_id" type="string" required>The market's CTF condition id: `0x` followed by 64 hex characters.</ParamField>
-<ParamField query="granularity" type="string" default="hour">`hour`, `day` or `week`.</ParamField>
-<ParamField query="start_time" type="integer" required>Range start, unix seconds.</ParamField>
-<ParamField query="end_time" type="integer" required>Range end, unix seconds.</ParamField>
-
-<ResponseField name="condition_id" type="string" required>The requested condition id.</ResponseField>
-<ResponseField name="market_id" type="string" required>The Polymarket market id, or `null` if it is not known.</ResponseField>
-<ResponseField name="granularity" type="string" required>The bucket width applied.</ResponseField>
-<ResponseField name="start_time · end_time" type="integer" required>The times you requested, echoed.</ResponseField>
-<ResponseField name="bucket_start_time · bucket_end_time" type="integer" required>The whole-bucket range actually served.</ResponseField>
-<ResponseField name="data" type="array" required>One point per bucket, oldest first: `timestamp`, `total_volume`, `yes_volume` (outcome 0), `no_volume` (outcome 1), `trades_count`. `total_volume = yes_volume + no_volume`.</ResponseField>
-<ResponseField name="venue" type="string" required>Always `polymarket`.</ResponseField>
-<ResponseField name="exchange_scope" type="string" required>Always `ctf_v1_v2`.</ResponseField>
-<ResponseField name="volume_basis" type="string" required>Always `matched_taker_legs`. See [Volume basis](#volume-basis).</ResponseField>
-
-## Volume basis
-
-`volume_basis` tells you what `total_volume` sums. The two charts sum different things: the wallet chart is one wallet's own fills, the market chart is matched volume of the market.
-
-| `volume_basis` | Chart | What it sums | Matches |
+| Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `wallet_clob_fills` | Wallet | The wallet's on-chain CLOB fills, in USD. Split, merge, convert and redeem legs are not volume. Neither are legacy FPMM fills. | The wallet's `volume` on the [leaderboard](/api/polymarket/leaderboard) for the same whole buckets. |
-| `matched_taker_legs` | Market | Matched volume, each match counted once: the taker order's row only. The same definition as [candlesticks](/api/polymarket/candlesticks) `volume`. | The sum of the candles' `volume` of both outcomes for the same whole buckets. |
+| `wallet` | string | Yes (wallet chart) | Wallet address: `0x` + 40 hex. |
+| `condition_id` | string | Yes (market chart) | The market's CTF condition id: `0x` + 64 hex. |
 
-The wallet chart's `trades_count` counts rows (the wallet's own fills), not matches. The market chart's `trades_count` is the number of taker-side fills, so each match counts once.
+### Query (both routes)
 
-<Note>**The market chart's basis changed on 2026-12-09.** Until then `volume_basis` was `all_fill_legs` (the taker row and every maker row, about 2x matched volume). It is now `matched_taker_legs`, so market volume is about half of what the same bucket showed before.</Note>
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `granularity` | string | No | `hour` (default), `day` or `week`. |
+| `start_time` | integer | Yes | Range start, unix **seconds** (floored to a bucket boundary). |
+| `end_time` | integer | Yes | Range end, unix **seconds** (ceiled to a bucket boundary). Must be after `start_time`. |
+
+Range caps per granularity: **hour 90 days, day 366 days, week 1096 days**. A wider range is a `400`, never a truncation. Buckets are zero-filled; the newest bucket may be partial.
+
+## Request example
+
+<CodeGroup>
+
+```bash cURL
+# Wallet chart
+curl -G "https://partner-api.bravadotrade.com/v2/polymarket/wallet/volume-chart/0x821dab0565ebf5b327f51db06223fdcfe01acf16" \
+  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
+  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
+  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
+  -d granularity=day \
+  -d start_time=1793404800 \
+  -d end_time=1794009600
+```
+
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const url = new URL(
+  "https://partner-api.bravadotrade.com/v2/polymarket/wallet/volume-chart/0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+);
+url.searchParams.set("granularity", "day");
+url.searchParams.set("start_time", "1793404800");
+url.searchParams.set("end_time", "1794009600");
+
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/v2/polymarket/wallet/volume-chart/0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+    params={"granularity": "day", "start_time": 1793404800, "end_time": 1794009600},
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+### Wallet chart
+
+Illustrative:
+
+```json
+{
+  "wallet_address": "0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+  "granularity": "day",
+  "start_time": 1793404800,
+  "end_time": 1794009600,
+  "data": [
+    { "timestamp": 1793404800, "total_volume": 42000.0, "buy_volume": null, "sell_volume": null, "trades_count": 128 }
+  ],
+  "volume_basis": "wallet_clob_fills",
+  "trades_count_basis": "on_chain_fact_rows",
+  "buy_sell_split_source": "unavailable"
+}
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `wallet_address` | string | The wallet, lowercase `0x`. |
+| `granularity` · `start_time` · `end_time` | string / integer | The bucket width and the requested range, echoed. |
+| `data[]` | array | One point per bucket, oldest first: `timestamp` (bucket start), `total_volume`, `buy_volume`, `sell_volume`, `trades_count`. |
+| `volume_basis` | string | `wallet_clob_fills`: the wallet's on-chain CLOB fills in USD (counterparty ≠ `0x0`). Split/merge/convert/redeem legs and FPMM fills are not volume — the leaderboard volume convention. |
+| `trades_count_basis` | string | `on_chain_fact_rows`: `trades_count` is the rollup fill count. |
+| `buy_sell_split_source` | string | `unavailable`: `buy_volume` / `sell_volume` are `null` in every point — the split is not served yet, not zero. |
+
+### Market chart
+
+Illustrative:
+
+```json
+{
+  "condition_id": "0x1234abcd…",
+  "granularity": "hour",
+  "start_time": 1794096000,
+  "end_time": 1794182400,
+  "data": [
+    { "timestamp": 1794096000, "total_volume": 18500.0, "yes_volume": 11000.0, "no_volume": 7500.0, "trades_count": 240 }
+  ],
+  "volume_basis": "all_fill_legs"
+}
+```
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `condition_id` | string | The requested condition id. |
+| `granularity` · `start_time` · `end_time` | string / integer | The bucket width and the requested range, echoed. |
+| `data[]` | array | One point per bucket, oldest first: `timestamp`, `total_volume`, `yes_volume` (outcome 0), `no_volume` (outcome 1), `trades_count`. |
+| `volume_basis` | string | `all_fill_legs`: the sum of every fill leg (taker **and** maker rows) of the market's outcome tokens — not matched volume. |
 
 ## Errors
 
 | Status | Code | Meaning |
 | --- | --- | --- |
-| `400` | `unknown_param` | A query parameter these routes do not accept. |
-| `400` | `invalid_param` | A malformed `wallet`, `condition_id`, `granularity`, `start_time` or `end_time`, a missing `start_time` or `end_time`, or a repeated parameter. |
-| `400` | `BAD_REQUEST` | Refused by the analytics service: `end_time` not after `start_time`, or a range over the cap for the granularity. |
-| `404` | `NOT_FOUND` | Market chart: the condition id is not a known Polymarket market. |
-| `401` / `403` / `402` / `429` | | Signature, scope, credit allowance, rate limit. |
-| `503` | `UNAVAILABLE` | The analytics source is unavailable. Retry. |
-
-Two layers answer a `400`, and their envelopes differ. The API edge sends `{"error": "<message>", "code": "unknown_param" | "invalid_param", "param": "<name>"}`. The analytics service sends `{"error": "BAD_REQUEST" | "NOT_FOUND" | "UNAVAILABLE", "message": "<message>"}`. Read the typed code from `code` when it is present, otherwise from `error`.
+| 400 | `unknown_param`, `invalid_param` | An undeclared/repeated key, a malformed `wallet`/`condition_id`/`granularity`/`start_time`/`end_time`, or a missing `start_time`/`end_time`. |
+| 400 | `BAD_REQUEST` | Upstream: `end_time` not after `start_time`, or a range over the granularity cap. |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled. |
+| 404 | `NOT_FOUND` | Market chart: the condition id is not a known Polymarket market. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 504 | `UPSTREAM_TIMEOUT` | Upstream did not answer in time; retryable. |
 
 ## Related
 
-- [Top holders](/api/polymarket/top-holders): who holds the market.
-- [Wallet profile](/api/polymarket/wallet): a wallet's volume and PnL per window.
+<CardGroup cols={2}>
+  <Card title="Candlesticks" icon="chart-candlestick" href="/api/polymarket/candlesticks">
+    OHLCV candles of a market outcome.
+  </Card>
+  <Card title="Top holders" icon="layers" href="/api/polymarket/top-holders">
+    Who holds the market now.
+  </Card>
+  <Card title="Wallet profile" icon="user" href="/api/polymarket/wallet">
+    A wallet's volume and PnL per window.
+  </Card>
+  <Card title="Trades" icon="list" href="/api/polymarket/trades">
+    The fills behind the volume.
+  </Card>
+</CardGroup>
