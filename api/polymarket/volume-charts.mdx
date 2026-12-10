@@ -44,7 +44,7 @@ GET https://partner-api.bravadotrade.com/v2/polymarket/wallet/volume-chart/{wall
 <ResponseField name="venue" type="string" required>Always `polymarket`.</ResponseField>
 <ResponseField name="exchange_scope" type="string" required>Always `ctf_v1_v2`.</ResponseField>
 <ResponseField name="volume_basis" type="string" required>Always `wallet_clob_fills`. See [Volume basis](#volume-basis).</ResponseField>
-<ResponseField name="trades_count_basis" type="string" required>Always `on_chain_fact_rows`: `trades_count` counts every on-chain event row of the wallet, including split, merge, convert and redeem rows that are not volume. It can exceed the wallet's number of CLOB fills.</ResponseField>
+<ResponseField name="trades_count_basis" type="string" required>Always `wallet_clob_fills`: `trades_count` counts the wallet's CLOB trades only, the same basis as `trades` on the [leaderboard](/api/polymarket/leaderboard) and the [wallet profile](/api/polymarket/wallet). Split, merge, convert, redeem and FPMM rows are not counted.</ResponseField>
 <ResponseField name="buy_sell_split_source" type="string" required>Always `unavailable`: `buy_volume` and `sell_volume` are `null` in every point. The volume is real. Only the buy/sell split is not served yet. Do not read `null` as zero buying or selling.</ResponseField>
 <ResponseField name="source" type="string" required>The rollup that was read: `pm_wallet_hourly` for `hour`, `pm_wallet_daily` for `day` and `week`.</ResponseField>
 

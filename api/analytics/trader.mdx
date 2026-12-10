@@ -48,6 +48,10 @@ GET https://partner-api.bravadotrade.com/trader-analytics/traders/{address}
   The wallet's **all-time** fee total as an exact decimal string, at every `window`. It is a separate line, never netted into the figures above by this field. `total_fees` is an alias with the same value. The fee for the window you asked about is `windows.<window>.fees_paid`.
 </ResponseField>
 
+<ResponseField name="trades_basis" type="string">
+  `wallet_clob_fills` on Polymarket: `total_trades` and every `windows.<window>.trades` count CLOB trades only, the same basis as the leaderboard's `trades`. Absent on predict.fun.
+</ResponseField>
+
 <ResponseField name="fees_scope" type="string" required>
   Always `all_time`: the time scope of `fees` and `total_fees`, whatever `window` you sent. Do not subtract a windowed `fees` from a windowed PnL; use `windows.<window>.fees_paid`.
 </ResponseField>

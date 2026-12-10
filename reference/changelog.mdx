@@ -9,6 +9,10 @@ icon:
 
 Dated entries for every change to the Bravado API. Newest first.
 
+<Update label="2026-12-10">
+  **Trade counts are CLOB trades.** `trades` on the leaderboard, `trades` and `total_trades` on the wallet profile and `trades_count` on the wallet volume chart now count CLOB trades only, so a board row and the profile agree. New field `trades_basis` (`wallet_clob_fills`) states it; the volume chart's `trades_count_basis` changes from `on_chain_fact_rows` to `wallet_clob_fills`. Redeem, convert, close and split/merge rows no longer inflate the count.
+</Update>
+
 <Update label="2026-08-08">
   **Docs overhaul.** Restructured documentation with dedicated Concepts, Guides, Use Cases, SDKs, and Resources sections. Introduced the Prediction Market Wallet Accounting Standard (PMWAS) as the documented method behind all Data API PnL responses.
 </Update>
