@@ -1,0 +1,88 @@
+---
+title: "Kalshi quickstart"
+sidebarTitle: "Quickstart"
+description: "From key to your first Kalshi order book in three steps. Create a credential, sign a request, read a book."
+icon: "bolt"
+---
+
+Three steps to your first Kalshi book.
+
+<Steps>
+  <Step title="Get a Data API key">
+    Sign up at the [console](https://console.bravadotrade.com/signup), subscribe to a plan that
+    includes Kalshi data, and create a **Data API** key. The Kalshi grant
+    (`enabledDataVenues: ["kalshi"]`) is provisioned with the subscription — no operator ticket. Copy
+    the key id and secret.
+  </Step>
+  <Step title="Sign a request">
+    Every call is signed with HMAC-SHA256. The signed payload is four fields joined with newlines —
+    `timestamp`, `UPPERCASE_METHOD`, the canonical path with sorted query, and the `sha256` hex of the
+    body (the empty string for a bodyless `GET`) — and the signature is sent **hex-encoded** in
+    `X-BRAVADO-SIGNATURE`. Use the drop-in helper from [Authentication](/kalshi/authentication); don't
+    hand-roll it.
+  </Step>
+  <Step title="Read a book">
+    Call the native order-book endpoint. You get back YES/NO bid ladders as exact decimal strings,
+    plus provenance headers telling you exactly when and what was observed.
+  </Step>
+</Steps>
+
+## Read your first book
+
+The TypeScript and Python examples use the signing helpers from
+[Authentication](/kalshi/authentication) (`bravado-auth.mjs` / `bravado_auth`) so the canonical path
+and body hash are computed correctly every time.
+
+<CodeGroup>
+
+```bash cURL
+TS=$(($(date +%s) * 1000))
+METHOD="GET"
+CPATH="/market-data/v1/native/markets/KXBTCD-25DEC3117-T95000/orderbook?depth=10"
+BODY_HASH=$(printf "" | openssl dgst -sha256 | awk '{print $2}')          # sha256 of empty body
+PAYLOAD=$(printf "%s\n%s\n%s\n%s" "$TS" "$METHOD" "$CPATH" "$BODY_HASH")
+SIG=$(printf "%s" "$PAYLOAD" | openssl dgst -sha256 -hmac "$BRAVADO_SECRET" | awk '{print $2}')
+
+curl -s "https://partner-api.bravadotrade.com$CPATH" \
+  -H "X-BRAVADO-API-KEY: $BRAVADO_KEY" \
+  -H "X-BRAVADO-TIMESTAMP: $TS" \
+  -H "X-BRAVADO-SIGNATURE: $SIG"
+```
+
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs"; // from Authentication
+
+const res = await bravadoFetch(
+  "https://partner-api.bravadotrade.com/market-data/v1/native/markets/KXBTCD-25DEC3117-T95000/orderbook?depth=10"
+);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http  # from Authentication
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/market-data/v1/native/markets/KXBTCD-25DEC3117-T95000/orderbook?depth=10"
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## What next
+
+<CardGroup cols={2}>
+  <Card title="Backtest on historical depth" icon="clock-rotate-left" href="/kalshi/historical-depth">
+    Rebuild books at a past time and walk the change stream.
+  </Card>
+  <Card title="Bulk export" icon="download" href="/kalshi/bulk-export">
+    Estimate the cost, sample the schema, pull whole ranges as Parquet.
+  </Card>
+  <Card title="Go live" icon="wifi" href="/kalshi/streaming">
+    Stream books, trades and lifecycle over WebSocket.
+  </Card>
+  <Card title="Schemas" icon="table" href="/kalshi/schemas">
+    Every field in the book, trade and candle payloads.
+  </Card>
+</CardGroup>

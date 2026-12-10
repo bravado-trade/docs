@@ -1,0 +1,78 @@
+---
+title: "Liquidity"
+sidebarTitle: "Liquidity"
+description: "Exact-decimal spread and depth for a Kalshi market, computed from a single native order-book observation. No floats, ever."
+icon: "layer-group"
+---
+
+Spread, mid and depth-within-price for a Kalshi market, computed from one native order-book
+observation and returned as **exact decimal strings** — never floats. Useful when you want the
+liquidity summary without reconstructing the ladder yourself.
+
+## Base & authentication
+
+```text
+https://partner-api.bravadotrade.com/market-data/v1/computed
+```
+
+Sign with your **Data API credential** (`analytics.read`) with the **Kalshi data grant**. See
+[Authentication](/kalshi/authentication).
+
+## Endpoint
+
+| Method & path | Params |
+| --- | --- |
+| `GET /markets/{ticker}/liquidity` | `fresh` (force a live acquisition; cache max-age 30 s) |
+
+The computation always reads the full ladder — there is no `depth` parameter.
+
+## Response
+
+```json
+{
+  "schema_version": 1,
+  "venue": "kalshi",
+  "ticker": "KXBTCD-25DEC3117-T95000",
+  "observation_type": "rest_snapshot",
+  "historical": false,
+  "yes": {
+    "best_bid_dollars": "0.62",
+    "best_ask_dollars": "0.64",
+    "best_bid_size_contracts": "1200",
+    "best_ask_size_contracts": "800",
+    "mid_dollars": "0.63",
+    "spread_dollars": "0.02",
+    "state": "two_sided",
+    "mid_unavailable_reason": null,
+    "depth_within_dollars": {
+      "0.01": { "contracts": "3400", "dollars": "2142.00" },
+      "0.05": { "contracts": "9100", "dollars": "5733.00" },
+      "0.1":  { "contracts": "15800", "dollars": "9954.00" }
+    }
+  },
+  "no": { "...": "same shape as yes" },
+  "observed_at": "2026-12-01T12:00:00.000000000Z",
+  "computed_at": "2026-12-01T12:00:00.100000000Z",
+  "venue_timestamp": null,
+  "source_observation_sha256": "…",
+  "source_cache": "miss",
+  "max_age_ms": 30000
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `state` | `two_sided`, `one_sided`, `empty` or `crossed` |
+| `mid_dollars` | Mid of best bid/ask; `null` with a `mid_unavailable_reason` when not two-sided |
+| `depth_within_dollars` | Contracts and dollar notional available within `0.01` / `0.05` / `0.1` of best |
+| `source_observation_sha256` | Content hash of the order book this was computed from |
+
+The response also carries `X-Bravado-Source-Observation-Sha256`, tying the summary back to the exact
+book observation. Values are exact decimals; the ladder is capped at 10,000 levels and the source book
+at 1 MiB.
+
+## Related
+
+<Card title="Live data (REST)" icon="radio" href="/kalshi/live-data">
+  The raw order book the liquidity summary is computed from.
+</Card>

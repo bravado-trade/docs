@@ -1,0 +1,52 @@
+---
+title: "Limits & redistribution"
+sidebarTitle: "Limits & redistribution"
+description: "Rate limits, response caps, credit metering and the redistribution licence for Kalshi market data on Bravado."
+icon: "scale-balanced"
+---
+
+## Response & request limits
+
+| Surface | Limit |
+| --- | --- |
+| Native REST | Body **1 MiB**; timeout **3 s**; in-flight concurrency **16** (`at_capacity` beyond) |
+| Historical depth (point read) | **2 MB**; timeout **3 s** |
+| Historical depth (`/history` range) | **2 MB**; timeout **15 s** |
+| Native cache | Up to **30 s**; `fresh=true` forces a live acquisition |
+| Query params | Cursor/text ≤ 512 B; up to 100 tickers per list |
+
+Oversized responses return `413` — narrow the window or page down. On a native `503`, the
+`x-bravado-unavailable-reason` header names the cause even when the edge rewrites the body.
+
+## Rate limits & credits
+
+Requests are metered against your key's **`analytics` rate bucket** and a **credit ceiling** (a `402`
+when exhausted). Each API call costs **1 credit**; the [bulk export](/kalshi/bulk-export) adds a
+**per-byte** charge on delivery:
+
+| Dataset class | Price |
+| --- | --- |
+| L2 depth (`book_l2`) | 250 credits / GiB |
+| L3 tape (`tape_l3`) | 1,250 credits / GiB |
+
+Discovery, estimates and samples are free (1 credit each, no bytes). The estimate step returns the
+exact cost for your scope before you download, so a bulk export never exceeds what you approved. See
+[API Credits](/api-credits) and [Rate limits](/reference/rate-limits).
+
+## Redistribution
+
+Bravado's Kalshi market data is served under a **redistribution licence**, so you can build and ship
+products — terminals, analytics, backtests, apps — on top of it, within the terms of that licence.
+
+- **Attribution and scope** follow your agreement with Bravado; contact
+  [support](mailto:support@bravadotrade.com) for the licence terms that apply to your use.
+- Data is provided **as observed**, with gaps disclosed rather than filled (see
+  [Coverage](/kalshi/coverage)); it is not investment advice.
+- Kalshi is a CFTC-regulated designated contract market; venue rules and availability are set by
+  Kalshi.
+
+## Coverage is bounded and disclosed
+
+The live feed serves a bounded, changing cohort of markets (`all_open_markets: false`), and historical
+coverage is generation-scoped with every gap named. Always read
+[coverage](/kalshi/coverage) before depending on a market or range.

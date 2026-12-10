@@ -1,0 +1,102 @@
+---
+title: "Kalshi Market Data"
+sidebarTitle: "Overview"
+description: "Order books, trades, candles and historical order-book depth for Kalshi, licensed for redistribution. Query historic depth for backtests and audits, then stay live over WebSocket. Same key, same data."
+icon: "/logo/kalshi-icon.jpg"
+---
+
+Kalshi is a US event exchange regulated by the CFTC as a designated contract market. Contracts
+settle at \$1 if the event happens and \$0 if it does not, so a live price reads as an implied
+probability. On Bravado, Kalshi is a **data venue**: order books, public trades, native candles,
+computed liquidity, and point-in-time **historical order-book depth**, over REST and WebSocket.
+
+<Note>
+  **Licensed for redistribution.** Bravado's Kalshi market data is served under a redistribution
+  licence, so you can build and ship products on top of it. See [Limits &
+  redistribution](/kalshi/limits) for the terms.
+</Note>
+
+## What you get
+
+<CardGroup cols={2}>
+  <Card title="Live market data" icon="radio" href="/kalshi/live-data">
+    Current order books, markets, events, series, public trades and native candles over REST — plus
+    a live order-book, trades and lifecycle feed over WebSocket.
+  </Card>
+  <Card title="Historical order-book depth" icon="clock-rotate-left" href="/kalshi/historical-depth">
+    Point-in-time books and every change in between, over content-addressed generations. Query a
+    range for backtests and audits, or pull a bounded Parquet export in bulk.
+  </Card>
+  <Card title="Liquidity" icon="layer-group" href="/kalshi/liquidity">
+    Exact-decimal spread and depth computed from a native order-book observation.
+  </Card>
+  <Card title="Coverage & generations" icon="list-check" href="/kalshi/coverage">
+    Discover exactly which markets and time ranges are served, with every gap disclosed before you
+    query.
+  </Card>
+</CardGroup>
+
+## Load the past, then stay live
+
+Rebuild a market's book as it looked at a past time for a backtest, then keep up with every change as
+it happens — the same Kalshi dataset, historical and live. The REST surfaces (current data and
+historical depth) share one **Data API credential**; the live push feed runs over a **Market Data
+credential**. One organisation, one Kalshi grant.
+
+```text
+Current + historical (REST)  ─►  Data API credential  (analytics.read)
+Live push feed (WebSocket)   ─►  Market Data credential (stream.read)
+```
+
+## Kalshi basics
+
+| Detail | Value |
+| --- | --- |
+| Venue type | CFTC-regulated designated contract market (US) |
+| Settlement | Cash-settled event contracts, \$0–\$1 |
+| Instrument identifier | Market ticker (e.g. `KXBTCD-25DEC3117-T95000`) |
+| Price shape | Exact decimal strings; a price is an implied probability |
+| Bravado coverage | Market data — live and historical |
+
+Kalshi contracts are exchange-listed instruments identified by a **market ticker**, not on-chain
+conditional tokens. Short-duration contracts roll over; re-read [coverage](/kalshi/coverage) to find
+replacement tickers.
+
+## Access
+
+Kalshi market data is a **read-only data entitlement**, granted per organisation and separate from
+any other venue. Holding another venue's access does not include it. Depending on the surface:
+
+| Surface | Credential & scope | Also needs |
+| --- | --- | --- |
+| Native REST, historical depth, liquidity | Data API (`analytics.read`) | Kalshi grant (`enabledDataVenues` ⊇ `kalshi`) |
+| [Bulk Parquet export](/kalshi/bulk-export) | Data API (`analytics.read` + `historic_depth.read`) | Kalshi grant + `historic_orderbook_depth` product |
+| [Live WebSocket feed](/kalshi/streaming) | Market Data (`stream.read`) | Kalshi grant |
+
+Everything is self-serve from the [console](https://console.bravadotrade.com) — subscribe, and the
+Kalshi grant plus endpoint-bound keys are provisioned automatically. See
+[Authentication](/kalshi/authentication) for signing and [API Credits](/api-credits) for metering.
+
+## All Kalshi endpoints
+
+Two bases, one credential. The live feed and its discovery run over the stream door; the REST
+surfaces run under the Data API.
+
+| Surface | Base | Page |
+| --- | --- | --- |
+| Live feed (WebSocket) + discovery | `wss://partner-api.bravadotrade.com` | [Streaming](/kalshi/streaming) |
+| Native REST pass-through | `…/market-data/v1/native` | [Live data](/kalshi/live-data) |
+| Computed liquidity | `…/market-data/v1/computed` | [Liquidity](/kalshi/liquidity) |
+| Historical order-book depth | `…/market-data/v1` | [Historical depth](/kalshi/historical-depth) |
+| Bulk Parquet export | `…/market-data/v1/bulk` | [Bulk export](/kalshi/bulk-export) |
+
+## Start here
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="bolt" href="/kalshi/quickstart">
+    From key to your first Kalshi book in three steps.
+  </Card>
+  <Card title="Schemas" icon="table" href="/kalshi/schemas">
+    Book (L2 depth), trades, and candle field definitions.
+  </Card>
+</CardGroup>
