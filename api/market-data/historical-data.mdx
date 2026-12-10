@@ -1,39 +1,100 @@
 ---
-title: "Historical data and custom delivery"
+title: "Historical data"
 sidebarTitle: "Historical data"
-description: "REST history, market catalogs and custom historical datasets for prediction-market research."
+description: "REST price and volume history, wallet activity, captured Kalshi books, and custom historical datasets for prediction-market research. A live WebSocket snapshot is not historical replay."
+icon:
+  name: "database"
+  library: "lucide"
 ---
+
+Live feeds give you the present; this page is the past. Bravado serves venue-sourced price and volume series and wallet history over REST, point-in-time Kalshi order-book depth over the stored-history family, and scoped custom datasets for deeper research.
+
+## Base and authentication
+
+```text
+https://partner-api.bravadotrade.com
+```
+
+The REST history endpoints below are signed with your **Data API credential** (`analytics.read`) — the same HMAC contract as every Data API call ([Authentication](/authentication), [signing examples](/authentication-examples)). Each request's venue must be enabled on your organisation.
 
 ## REST history
 
-All paths below use `https://partner-api.bravadotrade.com`.
-
 | Dataset | Endpoint | Coverage |
 | --- | --- | --- |
-| Wallet trades | `/trader-analytics/traders/{address}/trades` | Paginated wallet activity; see the endpoint's filters and pagination |
-| Wallet PnL | `/trader-analytics/traders/{address}/pnl` | Wallet performance series |
-| Polymarket price history | `/clob-proxy/prices-history?market={tokenId}&startTs={unixSeconds}&fidelity={minutes}` | Venue-sourced sampled prices, not OHLCV candles |
-| Polymarket volume history | `/clob-proxy/volume-history?market={tokenId}` | One-minute sums of trade size from up to 10,000 venue trades; coverage may be shorter |
-| Polymarket top holders | `/clob-proxy/holders?market={conditionId}` | Venue-sourced current holders |
+| Wallet trades | `/trader-analytics/traders/{address}/trades` | Paginated wallet activity; see the endpoint's filters and pagination. |
+| Wallet PnL | `/trader-analytics/traders/{address}/pnl` | Wallet performance series. |
+| Price history | `/clob-proxy/prices-history?market={tokenId}&startTs={unixSeconds}&fidelity={minutes}` | Venue-sourced sampled prices, not OHLCV candles. |
+| Volume history | `/clob-proxy/volume-history?market={tokenId}` | One-minute sums of trade size from up to 10,000 venue trades; coverage may be shorter. |
+| Top holders | `/clob-proxy/holders?market={conditionId}` | Venue-sourced current holders. |
 
 Predict.fun core wallet history uses `/trader-analytics/predict/` in place of `/trader-analytics/`. See [Data API on Predict.fun](/markets/predict-fun/data-api).
 
-Price history returns `history` entries with `t` and `p`. Volume history returns `buckets` with `t` and `v`; `v` is summed trade size, not dollar notional. Neither proxy guarantees complete lifetime market history.
+<CodeGroup>
+
+```javascript Node.js
+// import bravadoFetch from /authentication-examples
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const url = new URL("https://partner-api.bravadotrade.com/clob-proxy/prices-history");
+url.searchParams.set("market", TOKEN_ID);
+url.searchParams.set("startTs", String(START_UNIX_SECONDS));
+url.searchParams.set("fidelity", "60"); // minutes
+
+const res = await bravadoFetch(url.toString());
+const { history } = await res.json(); // [{ t, p }, …]
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get("https://partner-api.bravadotrade.com/clob-proxy/prices-history",
+               params={"market": TOKEN_ID, "startTs": START_UNIX_SECONDS, "fidelity": 60})
+res.raise_for_status()
+print(res.json()["history"])  # [{ "t": …, "p": … }, …]
+```
+
+```bash cURL
+curl -s "https://partner-api.bravadotrade.com/clob-proxy/prices-history?market=$TOKEN_ID&startTs=$START_TS&fidelity=60" \
+  -H "X-BRAVADO-API-KEY: $KEY" \
+  -H "X-BRAVADO-TIMESTAMP: $TS" \
+  -H "X-BRAVADO-SIGNATURE: $SIG"
+```
+
+</CodeGroup>
+
+Price history returns `history` entries with `t` (Unix seconds) and `p` (price). Volume history returns `buckets` with `t` and `v`, where `v` is summed trade size, **not** dollar notional. Neither proxy guarantees complete lifetime market history.
 
 ## Captured Kalshi books
 
-[Captured Kalshi order-book history](/api/market-data/kalshi-history) is available through the authenticated `/market-data/v1` REST family with a Kalshi data grant. Discover generation coverage first: the currently verified dataset covers short windows and point observations, not full Kalshi history or live books.
+[Captured Kalshi order-book history](/api/market-data/kalshi-history) is served through the authenticated `/market-data/v1` REST family with a Kalshi data grant. It is organised into content-addressed generations, with every gap disclosed rather than interpolated — discover generation coverage before you query.
 
-## Historical L2 and bulk datasets
+## Historical L2, bulk and custom datasets
 
-Bravado maintains Polymarket archival infrastructure for order-book events and market data, including Parquet processing. Historical delivery is scoped directly with the team by market, source and date range. A live WebSocket snapshot is not historical replay.
+Bravado maintains Polymarket archival infrastructure for order-book events and market data, including Parquet processing. These are scoped directly with the team:
 
-We can scope historical L2 extracts, OHLCV construction, open-interest series and bulk delivery around your requirements. Available source coverage, gaps, granularity and delivery format are confirmed before agreeing a delivery date. These datasets do not currently have a general self-service download endpoint.
+- **Historical L2 extracts** and bulk delivery around your markets, sources and date range.
+- **OHLCV construction** and **open-interest series**.
+- **Market-catalog integration** or normalized delivery for discovery and metadata.
 
-## Market catalogs
-
-Use the venue's market/event API for discovery, filtering and metadata today. Bravado can scope a catalog integration or normalized delivery for your application. There is no documented unified catalog endpoint in the Data API.
+Available source coverage, gaps, granularity and delivery format are confirmed before a delivery date is agreed. A live WebSocket snapshot is not historical replay, and there is no general self-service download endpoint for these datasets today.
 
 ## Start an evaluation
 
-Contact Bravado with your venues, markets, date range and preferred format. Start in the [Bravado Console](https://console.bravadotrade.com/) for API access. Contact the team to arrange historical-data evaluation and bulk delivery. See [API credits](/api-credits) for REST and MCP request costs; bulk delivery is scoped separately.
+Use the venue's market/event API for live discovery and metadata, start API access in the [Console](https://console.bravadotrade.com/), and contact the team with your venues, markets, date range and preferred format to scope a historical delivery. See [API credits](/api-credits) for REST request costs; bulk delivery is priced separately.
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Captured Kalshi books" icon="clock-rotate-left" href="/api/market-data/kalshi-history">
+    Point-in-time Kalshi depth over the stored-history family.
+  </Card>
+  <Card title="On-chain events history" icon="boxes" href="/api/market-data/onchain-events#historical-rest">
+    Source-verified position and settlement events over a range.
+  </Card>
+  <Card title="Data API" icon="chart-line" href="/products/data-api">
+    Wallet trades, PnL, positions and leaderboards.
+  </Card>
+  <Card title="Market Data" icon="activity" href="/products/market-data">
+    The live feed catalogue.
+  </Card>
+</CardGroup>

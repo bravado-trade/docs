@@ -1,84 +1,116 @@
 ---
-title: "UMA WebSocket"
-sidebarTitle: "WebSocket"
-description: "Receive live Polymarket UMA proposals, disputes and settlements using your Market Data credential."
+title: "UMA resolution stream"
+sidebarTitle: "UMA WebSocket"
+description: "Live Polymarket UMA proposals, disputes and settlements over your Market Data credential — pushed as they land on-chain, with mempool-pending previews and the exact condition id the REST lookup serves."
+icon:
+  name: "gavel"
+  library: "lucide"
 ---
 
-Use your **Market Data** credential (`stream.read`) with HMAC authentication and an active paid plan. The UMA REST API is a separate [Data API](/products/data-api) surface on the `analytics.read` credential — see the [live window](/api/analytics/uma-live) and [history](/api/analytics/uma-history) pages. There is no separate UMA key. See the [UMA overview](/products/uma-api) for the lifecycle and coverage.
+Polymarket markets settle through UMA's Optimistic Oracle: someone proposes an outcome, anyone may dispute it, and the oracle settles. This stream pushes every proposal, dispute and settlement across Polymarket as a `uma` frame the moment it lands on-chain — with mempool-pending previews ahead of the block where we see them.
 
 <Note>
-  This stream delivers live updates, not historical replay. A new connection or subscription does not backfill past events. After a disconnect, use the [history REST API](/api/analytics/uma-history#recover-after-a-disconnect) to refresh retained state; this cannot guarantee recovery of every missed transition.
+  This stream delivers **live updates, not historical replay** — a new connection does not backfill. The UMA **REST** API (live window and full history) is a separate [Data API](/products/data-api) surface on `analytics.read`; see the [UMA overview](/products/uma-api). After a disconnect, refresh retained state from the [history REST API](/api/analytics/uma-history#recover-after-a-disconnect).
 </Note>
+
+## Base and authentication
+
+```text
+wss://partner-api.bravadotrade.com/uma/ws
+```
+
+Sign the upgrade with a **Market Data credential** (`stream.read`) on an **active paid plan** (Build or above — the Free plan cannot access UMA). There is no separate UMA key. Under unified billing the stream costs **0.75 credit per delivered UMA data message**; heartbeats, errors, tickets and idle time are unbilled, and pending and confirmed updates are separate messages. See [UMA stream credits](/api-credits#uma-stream-credits).
+
+Browser clients: have your server sign `GET /uma/ticket` and return the ticket to an authorised user, then connect to `/uma/ws?ticket=…`. Tickets expire after 60 seconds and are single-use; each reconnect needs a new one.
 
 ## Connect
 
+Connecting without a subscription pushes every Polymarket proposal, dispute and settlement — the full stream. To narrow it server-side, apply a [subscription filter](#server-side-subscription-filters).
 
-For push instead of poll, connect to `wss://partner-api.bravadotrade.com/uma/ws`.
-Authenticate the upgrade with HMAC. Connecting without a subscription message pushes
-every Polymarket proposal, dispute, and settlement to you as a `uma` frame — the full
-stream. To receive only the markets or events you care about, apply a
-[server-side subscription filter](#server-side-subscription-filters) instead of
-filtering client-side.
+<CodeGroup>
 
 ```javascript Node.js
-// npm install ws
+// npm install ws   —   import signHeaders from /authentication-examples
 import WebSocket from "ws";
-import { createHash, createHmac } from "node:crypto";
-const timestamp = String(Date.now());
-const payload = [timestamp, "GET", "/uma/ws", createHash("sha256").update("").digest("hex")].join("\n");
-const ws = new WebSocket("wss://partner-api.bravadotrade.com/uma/ws", {
-  headers: {
-    "X-Bravado-API-Key": process.env.BRAVADO_API_KEY,
-    "X-Bravado-Timestamp": timestamp,
-    "X-Bravado-Signature": createHmac("sha256", process.env.BRAVADO_API_SECRET).update(payload).digest("hex"),
-  },
-});
+import { signHeaders } from "./bravado-auth.mjs";
+
+const url = "wss://partner-api.bravadotrade.com/uma/ws";
+const headers = signHeaders(
+  url.replace("wss://", "https://"), "GET", "",
+  process.env.BRAVADO_API_KEY, process.env.BRAVADO_API_SECRET,
+);
+
+const ws = new WebSocket(url, { headers });
 ws.on("message", data => console.log(JSON.parse(data.toString())));
 ```
 
-For browser clients, have your server sign `GET /uma/ticket` and return the ticket
-only to an authorised user. Connect to `/uma/ws?ticket=...`. Tickets expire after
-60 seconds and can be redeemed once. Each reconnect needs a new ticket. Never
-put the API secret in browser code. The Console playground handles this flow.
+```python Python
+import asyncio, hashlib, hmac, json, os, time
+import websockets  # pip install websockets
 
-Under unified billing,
-the stream costs **0.75 credit per delivered UMA data message**; heartbeats, errors,
-tickets and idle time are unbilled. Pending and confirmed updates are separate
-messages, even if your application combines them into one displayed record.
-See [UMA stream credits](/api-credits#uma-stream-credits).
+HOST, PATH = "partner-api.bravadotrade.com", "/uma/ws"
 
-Missing credentials are rejected; the Free plan cannot access UMA. A pending
-proposal is not a final settlement. If the connection is interrupted, acquire a
-new ticket before reconnecting. A credit or access refusal requires resolving
-that refusal before retrying.
+async def main():
+    ts = str(int(time.time() * 1000))
+    payload = f"{ts}\nGET\n{PATH}\n{hashlib.sha256(b'').hexdigest()}"
+    sig = hmac.new(os.environ["BRAVADO_API_SECRET"].encode(), payload.encode(), hashlib.sha256).hexdigest()
+    headers = {
+        "X-BRAVADO-API-KEY": os.environ["BRAVADO_API_KEY"],
+        "X-BRAVADO-TIMESTAMP": ts, "X-BRAVADO-SIGNATURE": sig,
+    }
+    async with websockets.connect(f"wss://{HOST}{PATH}", additional_headers=headers) as ws:
+        async for message in ws:
+            print(json.loads(message))
 
+asyncio.run(main())
+```
 
-The `uma` frame carries `stage`, `answer`, `question_id`, `condition_id`, `condition_id_reason`, `proposer`, `disputer`, `price_raw`, `payout`, `request_ts`, `title`, `block`, `tx`, and `log_index`. A proposal or dispute decoded from the mempool carries `"seen_pending":true` with `block:0`; the same `question_id` is re-sent once mined with the real `block`/`tx` (the pending→mined pair). Settlements are mined-only and never carry `seen_pending`.
+```javascript Browser (ticket)
+// Your server signs GET /uma/ticket and returns { ticket } to the authorised user.
+const { ticket } = await fetch("/my-backend/uma-ticket").then(r => r.json());
+const ws = new WebSocket(`wss://partner-api.bravadotrade.com/uma/ws?ticket=${ticket}`);
+ws.onmessage = e => console.log(JSON.parse(e.data));
+// Tickets are single-use and expire in 60s — fetch a fresh one per reconnect.
+```
 
-`condition_id` is nullable. When it is set, it is the same value the [REST lookup](/api/analytics/uma-live#get-/uma/question) serves for the question: the standard adapter's derived condition for standard markets, or the Protocol V2 `request_id` when the same-transaction request was seen. When it is `null`, `condition_id_reason` says why, and it is present only in that case:
+</CodeGroup>
+
+## The `uma` frame
+
+Each frame carries `stage`, `answer`, `question_id`, `condition_id`, `condition_id_reason`, `proposer`, `disputer`, `price_raw`, `payout`, `request_ts`, `title`, `block`, `tx` and `log_index`.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `stage` | string | `proposed`, `disputed` or `settled`. |
+| `question_id` | string | The UMA adapter question id — the stable exact key. |
+| `condition_id` | string \| null | The CTF market id, or `null` (see below). |
+| `condition_id_reason` | string | Present only when `condition_id` is `null` — see the table. |
+| `proposer` / `disputer` | string | Addresses; `disputer` only on disputed events. |
+| `answer` / `price_raw` / `payout` | — | The proposed/settled outcome. |
+| `block` / `tx` / `log_index` | — | Chain coordinates. `block: 0` on a mempool-pending frame. |
+| `seen_pending` | boolean | `true` on a proposal or dispute decoded from the mempool. |
+
+A proposal or dispute decoded from the mempool carries `"seen_pending": true` with `block: 0`; the same `question_id` is re-sent once mined with the real `block`/`tx` (the pending→mined pair). Settlements are mined-only and never carry `seen_pending`.
+
+### `condition_id` nullability
+
+When set, `condition_id` is the same value the [REST lookup](/api/analytics/uma-live#get-/uma/question) serves — the standard adapter's derived condition for standard markets, or the Protocol V2 `request_id` when the same-transaction request was seen. When `null`, `condition_id_reason` says why:
 
 | `condition_id_reason` | Meaning |
 | --- | --- |
-| `negrisk_history_only` | A NegRisk market. The exact NegRisk condition is served only by the history route, so use [`/uma/history/market`](/api/analytics/uma-history#get-/uma/history/market). |
+| `negrisk_history_only` | A NegRisk market — the exact condition is served only by [`/uma/history/market`](/api/analytics/uma-history#get-/uma/history/market). |
 | `pv2_request_not_observed` | A Protocol V2 question whose same-transaction `RequestInitialized` was not seen. |
 | `pv2_request_id_ambiguous` | More than one distinct Protocol V2 request id was seen for the question. |
-| `no_mined_request` | A standard-adapter question that has so far been seen only as a pending event. |
-| `not_in_live_store` | The event's question is not served by the live store. The same question answers `404 not_in_live_window` on the [live REST routes](/api/analytics/uma-live). |
+| `no_mined_request` | A standard-adapter question seen so far only as a pending event. |
+| `not_in_live_store` | The question is not served by the live store — the same question answers `404 not_in_live_window` on the [live REST routes](/api/analytics/uma-live). |
 
-The stream never sends `question_unreadable`, which is REST-only. A question outside the family table is never served on either surface, so no frame carries an `unknown_family` reason.
-
-## Breaking change: condition_id on uma frames
-
-Before this change, every `uma` frame carried `keccak256(requester, question_id, 2)` as `condition_id`. That is the condition of a standard market only. For a NegRisk or Protocol V2 market it was the wrong value. The field is now nullable, and it carries the same value the REST lookup serves. If your client parses `condition_id` as always-hex, update it:
-
-- Accept `null` in `condition_id`. It is a real answer, not an error.
-- Read `condition_id_reason` when `condition_id` is `null`.
-- A subscription on `condition_ids` or `market_ids` cannot match a frame whose `condition_id` is `null`. Subscribe to `question_ids` for those markets, or to the whole stream.
-- Do not join a NegRisk or Protocol V2 frame to positions using the value you stored before this change. Re-key on the current `condition_id`, or on `question_id`.
+<Warning>
+  `condition_id` is nullable, and for NegRisk and Protocol V2 markets it may be `null`. Accept `null` as a real answer, read `condition_id_reason` when it is, and do not key positions on a value you stored for these markets before this contract — re-key on the current `condition_id`, or on `question_id`. A filter on `condition_ids` / `market_ids` cannot match a frame whose `condition_id` is `null`; subscribe on `question_ids` for those markets.
+</Warning>
 
 ## Server-side subscription filters
 
-By default a connection receives every resolution event — connecting without a subscription returns the full stream. To narrow it, send one or more `sub` messages after connecting; the server delivers (and bills) only matching frames.
+Send one or more `sub` messages after connecting; the server delivers (and bills) only matching frames.
 
 ```json
 { "op": "sub", "streams": ["uma:filtered"],
@@ -92,45 +124,54 @@ By default a connection receives every resolution event — connecting without a
   } }
 ```
 
-The server replies with a `subscribed` ack carrying a `subscription_id`, then matching `uma` frames as they occur. Subscribe to the whole stream explicitly with `{ "op": "sub", "streams": ["uma:all"] }`.
-
-### Filter fields
-
-Every field is optional and matches the same `uma` frame fields documented above.
+The server replies with a `subscribed` ack (`subscription_id`), then matching `uma` frames. Subscribe to the whole stream explicitly with `{ "op": "sub", "streams": ["uma:all"] }`.
 
 | Field | Matches | Notes |
 | --- | --- | --- |
-| `condition_ids` / `market_ids` | `condition_id` | The CTF market id; the two fields are combined. A frame whose `condition_id` is `null` matches neither field, so use `question_ids` for those markets. |
+| `condition_ids` / `market_ids` | `condition_id` | The two fields combine. A `null`-`condition_id` frame matches neither — use `question_ids`. |
 | `question_ids` | `question_id` | The UMA adapter question id. |
-| `proposers` | `proposer` | Compared case-insensitively. |
-| `disputers` | `disputer` | Only disputed events carry a `disputer`, so this filter selects disputes. |
+| `proposers` | `proposer` | Case-insensitive. |
+| `disputers` | `disputer` | Only disputed events carry a `disputer`, so this selects disputes. |
 | `requesters` | `requester` | |
 | `event_types` | `stage` | Any of `proposed`, `disputed`, `settled`. |
 
-Multiple values **within one field** are OR; **different fields** are AND. Hex ids and addresses are matched case-insensitively. There is no `assertion_id` filter — the frame does not carry one; use `question_id`, the stable exact key.
-
-### Multiple subscriptions and live updates
-
-One connection may hold several subscriptions, each with its own `subscription_id`; a frame matching any is delivered once. Change one without reconnecting:
+Multiple values within one field are OR; different fields are AND. There is no `assertion_id` filter — the frame carries none; use `question_id`. One connection may hold several subscriptions, each with its own `subscription_id`; a frame matching any is delivered once. Manage them live:
 
 ```json
 { "op": "update_subscription", "subscription_id": "sub_1", "add": { "proposers": ["0x..."] }, "remove": { "proposers": ["0x..."] } }
-```
-
-```json
 { "op": "unsub", "subscription_id": "sub_1" }
 ```
 
-The server acks each change (`filter_updated`, `unsubscribed`). An invalid filter returns an `error` frame (`code: "INVALID_FILTER"`) and leaves existing subscriptions untouched; an unknown op or stream returns `UNKNOWN_OP` / `UNKNOWN_STREAM`. Filters are a delivery gate — a filtered frame is byte-for-byte the same payload, you just receive fewer. Unsubscribing every subscription leaves the connection silent until you `sub` again.
+<Note>
+  Acks are sent ahead of the data stream, so just after a `subscribed` or `filter_updated` ack you may still receive a few frames matching your *previous* state (events already in flight). Treat the ack as "applied going forward", not a hard boundary on the last matching frame.
+</Note>
 
-Acks are sent ahead of the data stream, so for a brief moment right after a `subscribed` or `filter_updated` ack you may still receive a few frames that match your *previous* subscription state (events already in flight when the change took effect). Treat the ack as "applied going forward," not as a hard boundary on the last matching frame.
+## Errors
+
+| Code | Meaning |
+| --- | --- |
+| `INVALID_FILTER` | A malformed filter — existing subscriptions are untouched. |
+| `UNKNOWN_OP` / `UNKNOWN_STREAM` | Unknown op or stream name. |
+
+The stream never sends `question_unreadable` (REST-only), and never carries an `unknown_family` reason. A refused upgrade arrives as an HTTP status: `PAID_PLAN_REQUIRED` (403), `CREDIT_LIMIT_REACHED` (402), `MISSING_AUTH_HEADERS` (401) or `BILLING_UNAVAILABLE` (503).
 
 ## Pending coverage
 
-Direct Oracle proposal and dispute calls may be observed in the mempool before mining. Routed calls can instead be observed through mined logs. Pending coverage and lead time are not guaranteed for every event. Treat `seen_pending: true` as provisional, and settlements as mined events.
+Direct Oracle proposal and dispute calls may be seen in the mempool before mining; routed calls are instead observed through mined logs. Pending coverage and lead time are not guaranteed for every event — treat `seen_pending: true` as provisional, and settlements as mined.
 
 ## Related
 
-- [UMA overview](/products/uma-api) — lifecycle, identifiers and coverage limits.
-- [REST — live window](/api/analytics/uma-live) — lowest-latency retained-state lookups and recent questions (Data API).
-- [REST — history](/api/analytics/uma-history) — all history, time ranges, paging and provenance (Data API).
+<CardGroup cols={2}>
+  <Card title="UMA overview" icon="gavel" href="/products/uma-api">
+    Lifecycle, identifiers and coverage.
+  </Card>
+  <Card title="REST — live window" icon="clock" href="/api/analytics/uma-live">
+    Lowest-latency retained-state lookups (Data API).
+  </Card>
+  <Card title="REST — history" icon="clock-rotate-left" href="/api/analytics/uma-history">
+    All history, time ranges, paging and provenance (Data API).
+  </Card>
+  <Card title="Mempool feed" icon="zap" href="/api/market-data/mempool-feed">
+    The `uma:polymarket:*` lifecycle on the same socket as fills.
+  </Card>
+</CardGroup>

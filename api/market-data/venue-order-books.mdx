@@ -1,89 +1,138 @@
 ---
-title: "Live venue order books"
-sidebarTitle: "Multi-venue order books"
-description: "Read live Polymarket and Predict.fun books and the limited Kalshi beta through a shared WebSocket format."
+title: "Order books"
+sidebarTitle: "Order books"
+description: "Live Polymarket, Predict.fun and Kalshi order books over one authenticated WebSocket, in a shared envelope. Subscribe to one asset or many, add and drop assets in-band."
+icon:
+  name: "layers"
+  library: "lucide"
 ---
 
-Connect using a Market Data credential with `stream.read` from an organisation with an eligible paid plan. Sign the upgrade with [HMAC](/authentication); your organisation must also have access to the venue. [Create an account](https://console.bravadotrade.com/signup) or manage access in [Console](https://console.bravadotrade.com/products/websockets).
+Stream live order books for outcome tokens across venues on a single authenticated socket. Subscribe to one asset or hundreds, add and drop them in-band, and read every venue through the same `channel` / `venue` / `asset` / `type` envelope. Snapshots and deltas both carry complete sides, so your local book is always a replace, never a patch to reconcile.
 
-| Venue | WebSocket URL |
+<Note>
+  One door per venue, one shared message format. For a running tape of fills rather than depth, use [live trades](/api/market-data/trade-feed). For your own resting orders, use [open orders](/api/market-data/open-orders) on the same door.
+</Note>
+
+## Base and authentication
+
+```text
+wss://partner-api.bravadotrade.com/stream/{venue}/partner
+```
+
+| Venue | Subscription key |
 | --- | --- |
-| Polymarket | `wss://partner-api.bravadotrade.com/stream/polymarket/partner` |
-| Predict.fun | `wss://partner-api.bravadotrade.com/stream/predictfun/partner` |
-| Kalshi | [Four-market beta](/api/market-data/kalshi-beta) |
+| `polymarket` | `book:<outcomeTokenId>` |
+| `predictfun` | `book:<onChainId>` — the outcome's on-chain id |
+| `kalshi` | `book:<marketTicker>` |
 
-Kalshi has a [limited four-market beta](/api/market-data/kalshi-beta), with market tickers as subscription identifiers. Check signed `GET /stream/capabilities` for your organisation before connecting. There is no Kalshi live-trades feed.
+Sign the upgrade with a **Market Data credential** (`stream.read`) from an organisation on an eligible paid plan, and the venue must be enabled for your organisation. See [Authentication](/authentication). Browser clients connect with a [ticket](/products/market-data#base-and-authentication) instead of headers.
+
+<Tip>
+  Check a signed `GET /stream/capabilities` before connecting. It states, per venue, whether the endpoint is `implemented`, whether your organisation is `entitled`, the `book_path`, and `book_delta_semantics`. Read the field rather than assuming it — a venue added later need not match today's semantics.
+</Tip>
 
 ## Subscribe
 
-Use the venue's outcome token ID, not its event or market ID. On Predict.fun this is the outcome's `onChainId`.
+Subscribe to one or more streams after the socket opens, or pass `?streams=book:<asset>` on the URL (and sign the path **with** that query). Use the venue's **outcome token id**, not its event or market id.
 
-Install `ws` (`npm install ws`), set `BRAVADO_API_KEY`, `BRAVADO_API_SECRET` and `BRAVADO_ASSET_ID`, then run this as a Node.js `.mjs` file. Keep the secret server-side.
+```json
+{ "op": "sub",   "streams": ["book:<OUTCOME_TOKEN_ID>", "book:<OUTCOME_TOKEN_ID>"] }
+{ "op": "unsub", "streams": ["book:<OUTCOME_TOKEN_ID>"] }
+```
 
 ```javascript Node.js
+// npm install ws   —   import signHeaders from /authentication-examples
 import WebSocket from "ws";
-import { createHash, createHmac } from "node:crypto";
+import { signHeaders } from "./bravado-auth.mjs";
 
-const venue = "polymarket"; // or "predictfun", if enabled for your organisation
+const venue = "polymarket"; // or "predictfun" / "kalshi", if enabled
 const asset = process.env.BRAVADO_ASSET_ID;
-const key = process.env.BRAVADO_API_KEY;
-const secret = process.env.BRAVADO_API_SECRET;
-if (!asset || !key || !secret) throw new Error("Set asset ID, API key and secret");
-const path = `/stream/${venue}/partner`;
-const timestamp = String(Date.now());
-const payload = [timestamp, "GET", path, createHash("sha256").update("").digest("hex")].join("\n");
-const signature = createHmac("sha256", secret).update(payload).digest("hex");
-const ws = new WebSocket(`wss://partner-api.bravadotrade.com${path}`, {
-  headers: {
-    "X-BRAVADO-API-KEY": key,
-    "X-BRAVADO-TIMESTAMP": timestamp,
-    "X-BRAVADO-SIGNATURE": signature,
-  },
-});
-ws.on("open", () => ws.send(JSON.stringify({
-  op: "sub",
-  streams: [`book:${asset}`],
-})));
+const url = `wss://partner-api.bravadotrade.com/stream/${venue}/partner`;
+const headers = signHeaders(
+  url.replace("wss://", "https://"), "GET", "",
+  process.env.BRAVADO_API_KEY, process.env.BRAVADO_API_SECRET,
+);
+
+const ws = new WebSocket(url, { headers });
+ws.on("open", () => ws.send(JSON.stringify({ op: "sub", streams: [`book:${asset}`] })));
 ws.on("message", data => {
   const frame = JSON.parse(data.toString());
-  if (frame.type === "error") {
-    console.error(frame.code, frame.message);
-    return;
-  }
+  if (frame.type === "error") return console.error(frame.code, frame.message);
   if (frame.channel !== "book") return;
   if (frame.type === "snapshot" || frame.type === "delta") {
-    // Both frame types carry complete sides: replace your local book.
+    // Both carry complete sides — replace your local book.
     console.log(frame.asset, frame.seq, frame.bids, frame.asks);
   } else if (frame.type === "status") {
     console.log(frame.state, frame.reason);
   }
 });
 ws.on("error", error => console.error(error.message));
-const stop = setTimeout(() => ws.close(), 30_000);
-ws.once("close", () => clearTimeout(stop));
 ```
 
-Subscribe to multiple tokens with a `streams` array. Unsubscribe with `{"op":"unsub","streams":["book:<OUTCOME_TOKEN_ID>"]}`. The authenticated route limits an organisation to 200 distinct assets across its keys and connections. An already-subscribed asset does not add another distinct asset to that quota.
-
-Data delivery consumes [WebSocket credits](/api-credits#authenticated-websocket-credits). The sample closes after 30 seconds to bound usage. Generate a fresh signature and resubscribe on every reconnect; use backoff rather than retrying authentication failures continuously. Node's `ws` responds to protocol pings automatically.
-
-The legacy `/stream/{venue}/market` and `/orderbook-feed/ws` routes have a separate Terminal access contract. Use the authenticated routes above for Console integrations and usage attribution.
+Data delivery consumes [WebSocket credits](/api-credits#authenticated-websocket-credits). Generate a fresh signature and resubscribe on every reconnect; use backoff rather than retrying authentication failures. Node's `ws` answers protocol pings automatically.
 
 ## Read the messages
 
-Book frames include `channel: "book"`, `venue`, `asset`, `type`, `seq`, `ts` and, for snapshots and deltas, `bids` and `asks`.
+Book frames carry `channel: "book"`, `venue`, `asset`, `type`, `seq`, `ts`, and for snapshots and deltas `bids` and `asks`.
 
-- Each price level is `[price, size]`, with both values encoded as decimal strings.
-- **Both snapshots and deltas contain complete sides**, not level patches. Replace the previous sides on each frame. `GET /stream/capabilities` states this per venue as `book_delta_semantics: "full_book_replacement"`, and it is the same on every venue that serves books today — including Kalshi, where it was settled by joint decision rather than inherited. Read the field rather than assuming it: a venue added later need not match.
-- Bids are descending; asks are ascending. A transient crossed book is possible during venue updates.
-- Sequence numbers are per venue and asset. A snapshot resets local book state; do not infer ordering across venues.
-- `ts` is Bravado's timestamp in milliseconds. `upstreamTs` is the venue timestamp when available, otherwise `null`.
-- Status frames distinguish `live` and `degraded`. Check `reason`; a connection or status frame alone does not mean a fresh book has arrived.
+| Field | Type | Description |
+| --- | --- | --- |
+| `channel` | string | Always `"book"` on this channel. |
+| `venue` | string | `polymarket`, `predictfun` or `kalshi`. |
+| `asset` | string | The subscribed outcome token / ticker. |
+| `type` | string | `snapshot`, `delta`, `status` or `error`. |
+| `seq` | number | Per venue and asset. A `snapshot` resets local state. |
+| `ts` | number | Bravado's timestamp, milliseconds. |
+| `upstreamTs` | number \| null | Venue timestamp when available, otherwise `null`. |
+| `bids` / `asks` | array | On snapshots and deltas: each level is `[price, size]`, both decimal **strings**. |
 
-Reconnect and resubscribe after a disconnection. Do not display a buffered book as fresh while the stream is degraded.
+- **Both snapshots and deltas contain complete sides**, not level patches — replace the previous sides on each frame. `GET /stream/capabilities` states this per venue as `book_delta_semantics: "full_book_replacement"`.
+- Bids are descending, asks ascending. A transient crossed book is possible during venue updates.
+- Sequence numbers are per venue and asset; a snapshot resets them. Do not infer ordering across venues.
+- `status` frames distinguish `live` and `degraded` — check `reason`. A status or connection frame alone does not mean a fresh book has arrived. Do not display a buffered book as fresh while the stream is degraded.
+
+Reconnect and resubscribe after a disconnection.
+
+## Limits
+
+| Limit | Value |
+| --- | --- |
+| Distinct assets | **200 per organisation**, counted across all its keys and connections. A re-subscribe to an already-held asset adds nothing. |
+| Streams per message | 200. A larger `sub` is truncated to the first 200 with a `TOO_MANY_STREAMS` error naming the rest. |
+| Upstream fan-out | Shared and ref-counted — subscribing to a popular asset opens no new upstream. |
+
+## Errors
+
+Control frames are JSON with `type: "error"` and a `code`.
+
+| Code | Meaning |
+| --- | --- |
+| `UNKNOWN_VENUE` | The `{venue}` path segment is not a venue Bravado serves. |
+| `VENUE_UNAVAILABLE` | The venue is implemented but not wired on this deployment. |
+| `PARTNER_ASSET_LIMIT` | The 200-asset organisation limit was reached; `streams` names what was refused. |
+| `TOO_MANY_STREAMS` | One message named more than 200 streams; the overflow is listed. |
+| `UNKNOWN_STREAM` | Not a stream on this route — expected `<channel>:<key>`. |
+| `SUBSCRIBE_FAILED` | A subscription could not be attached; the asset's quota is returned — retry. |
+
+A rejected credential ends the request as an **HTTP status** on the upgrade, never as a frame.
 
 ## Coverage
 
-These routes serve live order books. Predict.fun subscriptions require an indexed binary market and its outcome token IDs. The [enriched trade feed](/api/market-data/trade-feed) is a separate Polymarket feed; book changes are not executions.
+These routes serve live order books. Predict.fun subscriptions require an indexed binary market and its outcome token ids. Kalshi serves books only — there is no Kalshi live-trades feed; see the [Kalshi beta](/api/market-data/kalshi-beta). The [trade feed](/api/market-data/trade-feed) is a separate Polymarket feed — book changes are not executions. For historical depth, see [historical data](/api/market-data/historical-data).
 
-For historical L2 or bulk extracts, see [historical data and custom delivery](/api/market-data/historical-data).
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Live trades" icon="list" href="/api/market-data/trade-feed">
+    Discover active outcome tokens to subscribe to here.
+  </Card>
+  <Card title="Open orders" icon="clipboard-list" href="/api/market-data/open-orders">
+    Your own resting orders on the same door.
+  </Card>
+  <Card title="Legacy frame reference" icon="file-clock" href="/api/market-data/order-book">
+    The older Terminal `/orderbook-feed/ws` payload format.
+  </Card>
+  <Card title="Trade API" icon="arrow-right-left" href="/products/trade-api">
+    Place orders against the book you are watching.
+  </Card>
+</CardGroup>

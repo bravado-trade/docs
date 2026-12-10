@@ -1,21 +1,33 @@
 ---
-title: "Combo Trades WebSocket"
-sidebarTitle: "Live Combos"
-description: "Subscribe to every Polymarket combo settlement as it is finalized on-chain, one frame per fill, with the combo's legs."
+title: "Live combos"
+sidebarTitle: "Live combos"
+description: "Every Polymarket combo settlement as it is finalized on-chain, one frame per fill, with the combo's legs. Taker side only, over your Market Data credential."
 icon:
-  name: "radio"
+  name: "git-merge"
   library: "lucide"
 ---
 
-This feed is part of [Market Data](/products/market-data). Connect to `wss://partner-api.bravadotrade.com/stream/polymarket/partner/combos` using a **Market Data** credential (`stream.read`) and [HMAC authentication](/authentication). It is metered and billed exactly like [`/stream/polymarket/partner/trades`](/api/market-data/trade-feed); a Data API key is refused on this route.
+A real-time stream of Polymarket combo (multi-leg parlay) settlements. On connect the server sends a snapshot of the most recent settlements it has seen, then one frame per new settlement — the taker's side, with every leg of the combo expanded. History is served by the [Data API](/api/combos-data/trades); the socket never replays it.
 
-No subscription message is needed: the channel is the path. On connect the server sends a snapshot of the most recent settlements it has seen, then one frame per new settlement.
+<Note>
+  Frames arrive after on-chain finality — about 1–2 minutes behind the block — so this feed is for monitoring and analytics, not for front-running a settlement.
+</Note>
+
+## Base and authentication
+
+```text
+wss://partner-api.bravadotrade.com/stream/polymarket/partner/combos
+```
+
+Sign the upgrade with a **Market Data credential** (`stream.read`), exactly as for [live trades](/api/market-data/trade-feed#connect) with `path` set to `/stream/polymarket/partner/combos`. Metered and billed identically; a Data API key is refused on this route. No subscription message is needed — the channel is the path. A signed `GET /stream/capabilities` advertises the route as `combos_path` for `polymarket` when available.
+
+## Frames
 
 ```json Snapshot
 { "type": "snapshot", "trades": [ { "type": "combo_trade", "...": "..." } ] }
 ```
 
-```json Frame
+```json combo_trade
 {
   "type": "combo_trade",
   "venue": "polymarket",
@@ -39,18 +51,43 @@ No subscription message is needed: the channel is the path. On connect the serve
 }
 ```
 
+| Field | Type | Description |
+| --- | --- | --- |
+| `trade_id` | string | `<tx_hash>:<log_index>` — the settlement's chain-log identity. |
+| `tx_hash` | string | Polygon transaction hash. |
+| `combo_id` | string | The combo's condition id. |
+| `combo_condition_id` | string | The zero-padded V2 combo condition id. |
+| `wallet` | string | The taker wallet. |
+| `side` | string | `BUY` or `SELL`. |
+| `outcome` | string | `YES` or `NO`. |
+| `legs` | array | One entry per leg — `condition_id` (V2, padded), `gamma_condition_id`, `market_id` (Gamma), `position_id`, `outcome_index`, `outcome`, `question`, `slug`. |
+| `leg_count` | number | Number of legs. |
+| `price` | string | Combo price, 8 decimals. |
+| `shares` | string | Shares filled, 6 decimals. |
+| `notional` | string | `price × shares`, 6 decimals. |
+| `fee` | string | Fee charged, 6 decimals. |
+| `max_payout` | string | Maximum payout, 6 decimals. |
+| `timestamp` | number | Block time, Unix milliseconds. |
+
+Decimals use the same fixed-scale strings as the REST routes — parse with a decimal-safe type, not a float.
+
 <Info>
-  Taker side only: one frame per settlement, never the maker fills it matched. Decimals use the same fixed-scale strings as the REST routes. Frames arrive after on-chain finality (about 1 to 2 minutes behind the block), so this feed is for monitoring and analytics, not for front-running a settlement. History is served by [`GET /v2/data/combos/trades`](/api/combos-data/trades); the socket never replays it.
+  **Taker side only** — one frame per settlement, never the maker fills it matched. The snapshot ring holds the most recent settlements; it is not a historical backfill.
 </Info>
-
-`GET /stream/capabilities` advertises the route as `combos_path` for `polymarket` when it is available.
-
-## Connect
-
-Create a Market Data credential in [Console](https://console.bravadotrade.com/endpoints/ws_stream?section=keys) and sign the connection the same way as the [Live Trades](/api/market-data/trade-feed#connect-with-usage-tracking) feed, with `path` set to `/stream/polymarket/partner/combos`.
 
 ## Related
 
-- [Combos Data overview](/api/combos-data/overview)
-- [Live Trades WebSocket](/api/market-data/trade-feed)
-- [API credits](/api-credits#authenticated-websocket-credits)
+<CardGroup cols={2}>
+  <Card title="Combos Data" icon="layers" href="/api/combos-data/overview">
+    The REST product: combo lists, trades, stats and leaderboards.
+  </Card>
+  <Card title="Combo trade history" icon="clock-rotate-left" href="/api/combos-data/trades">
+    The historical settlements this socket does not replay.
+  </Card>
+  <Card title="Live trades" icon="list" href="/api/market-data/trade-feed">
+    The single-market trade feed.
+  </Card>
+  <Card title="API credits" icon="coins" href="/api-credits#authenticated-websocket-credits">
+    How delivery is metered.
+  </Card>
+</CardGroup>
