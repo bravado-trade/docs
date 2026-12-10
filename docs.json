@@ -45,12 +45,12 @@
           {
             "group": "Supported venues",
             "pages": [
+              "markets/overview",
               {
                 "type": "link",
                 "title": "Kalshi",
                 "href": "https://docs.bravadotrade.com/kalshi/overview"
               },
-              "markets/overview",
               "markets/polymarket/overview",
               "markets/predict-fun/overview"
             ]
