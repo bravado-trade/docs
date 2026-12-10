@@ -61,11 +61,11 @@ GET https://partner-api.bravadotrade.com/trader-analytics/leaderboard
     </ResponseField>
 
     <ResponseField name="fees" type="string">
-      The wallet's **all-time** fee total in USDC (alias `total_fees`), present on `window=all` rows and on net-basis windowed rows. On a windowed board it is **not** the fee that window's ranking deducted; that is the window's own fee. See `fees_scope`.
+      The wallet's fee total in USDC (alias `total_fees`), scoped by `fees_scope`. On the day windows (`7d`, `30d`, `90d`, `365d`) it is the fee over exactly the window's UTC days: the amount that window's net ranking deducted, equal to `windows.<window>.fees_paid` on the [trader profile](/api/analytics/trader). On `window=all` it is the all-time bill. On the sub-day windows (`1h`, `4h`, `24h`) it is the all-time bill, on net-basis rows only. Absent for a wallet that paid V1 fees in a day window (its V2-only figure would be incomplete).
     </ResponseField>
 
     <ResponseField name="fees_scope" type="string">
-      Always `all_time` when `fees` is present: `fees` and `total_fees` are the all-time fee line at every `window`. The window's own fee is `windows.<window>.fees_paid` on the [trader profile](/api/analytics/trader). Both venues.
+      The time scope of `fees` and `total_fees` when present: `window` on the day windows (`7d`, `30d`, `90d`, `365d`), `all_time` on `window=all` and on the sub-day windows. **Breaking change 2026-12-10:** on the day windows this was `all_time` and `fees` was the all-time bill. Do not assume `all_time`; read this field. Both venues.
     </ResponseField>
 
     <ResponseField name="volume_usdc" type="string">

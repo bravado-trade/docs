@@ -9,6 +9,10 @@ icon:
 
 Dated entries for every change to the Bravado API. Newest first.
 
+<Update label="2026-12-10">
+  **Breaking: leaderboard fees on day windows.** On `GET /v2/polymarket/leaderboard` and `GET /trader-analytics/leaderboard`, a row in a day window (`7d`, `30d`, `90d`, `365d`) now serves the **window's** fees, not the all-time bill. `fees_scope` is `window` there (it was `all_time`), and on the Polymarket leaderboard `fees_paid` is no longer `null` on day windows (`fees_paid_source: "pm_wallet_fees_daily"`). The amount equals the fee that window's ranking deducted and the profile's `fees_paid` for the same days. `window=all` and the sub-day windows are unchanged. Read `fees_scope` instead of assuming `all_time`.
+</Update>
+
 <Update label="2026-08-08">
   **Docs overhaul.** Restructured documentation with dedicated Concepts, Guides, Use Cases, SDKs, and Resources sections. Introduced the Prediction Market Wallet Accounting Standard (PMWAS) as the documented method behind all Data API PnL responses.
 </Update>
