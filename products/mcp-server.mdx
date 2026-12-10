@@ -1,21 +1,22 @@
 ---
-title: "MCP Server: Connect Bravado to Claude and Other AI Agents"
+title: "MCP Server"
 sidebarTitle: "Overview"
-description: "Bravado's hosted Model Context Protocol server gives AI agents read-only, OAuth-authorized access to prediction-market analytics with no REST wrapper to write."
-icon:
-  name: "plug"
-  library: "lucide"
+description: "Bravado's hosted Model Context Protocol server gives AI agents OAuth-authorized, read-only access to prediction-market analytics — curated tools plus a guarded read-only SQL surface."
+icon: "plug"
 ---
 
-Bravado exposes a hosted **Model Context Protocol (MCP)** server so agent frameworks can call Bravado tools directly. Point an MCP-aware client at it, authorize your Bravado organisation, and the agent can read leaderboards, trader profiles, PnL series, positions and the warehouse behind them.
+Bravado hosts a **Model Context Protocol (MCP)** server so agent frameworks call Bravado analytics
+directly — no REST wrapper to write and no key to paste into a client. Point an MCP-aware client at the
+URL, authorize your organisation once, and the agent can read leaderboards, trader profiles, PnL,
+positions, and the warehouse behind them.
 
 <Note>
-  The MCP server is **read-only, permanently**. It cannot place, cancel or modify an order, and it cannot move funds. To trade programmatically, use the [Trade API](/products/trade-api).
+  The MCP server is **read-only, by construction**. It serves prediction-market *data*; there is no
+  write tool to disable. It returns the same figures as the [Data API](/products/data-api), computed by
+  the same engine, so a number an agent reports agrees with your dashboards.
 </Note>
 
 ## Connection
-
-New to Bravado? [Create an account in the Console](https://console.bravadotrade.com/) and open **MCP server** to begin setup. Existing OAuth clients must continue using discovery; do not replace their issuer URLs with the Console URL.
 
 | | |
 | --- | --- |
@@ -24,111 +25,129 @@ New to Bravado? [Create an account in the Console](https://console.bravadotrade.
 | **Auth** | OAuth 2.1 with PKCE and Dynamic Client Registration |
 | **Scopes** | `mcp.read`, `mcp.query` |
 
-### Claude.ai and Claude Desktop
+New to Bravado? [Create an account](https://console.bravadotrade.com) and open **MCP server** to begin.
+Existing OAuth clients keep using discovery — do not swap their issuer URLs for the Console URL.
 
-Add it as a custom connector using the URL above. The client registers itself, then opens Bravado’s authorization screen so you can sign in and approve the connection. Nothing is shared until you approve.
+<Tabs>
+  <Tab title="Claude.ai / Desktop">
+    Add it as a custom connector using the URL above. The client registers itself, then opens Bravado's
+    authorization screen for you to sign in and approve. Nothing is shared until you approve.
+  </Tab>
+  <Tab title="Claude Code">
+    ```bash
+    claude mcp add --transport http bravado https://mcp.bravadotrade.com/mcp
+    ```
+    The first tool call opens a browser for the same approval step.
+  </Tab>
+  <Tab title="Any MCP client">
+    The server publishes standard discovery documents, so a compliant client needs only the URL:
 
-### Claude Code
-
-```bash
-claude mcp add --transport http bravado https://mcp.bravadotrade.com/mcp
-```
-
-The first tool call opens a browser for the same approval step.
-
-### Any other MCP client
-
-The server publishes standard discovery documents, so a compliant client needs only the URL:
-
-- `https://mcp.bravadotrade.com/.well-known/oauth-protected-resource` — names the authorization server
-- `https://portal.bravadotrade.com/.well-known/oauth-authorization-server` — the endpoints, PKCE methods and grant types
+    - `https://mcp.bravadotrade.com/.well-known/oauth-protected-resource` names the authorization server.
+    - The authorization server's metadata then lists the OAuth endpoints, PKCE methods and grant types.
+  </Tab>
+</Tabs>
 
 ## Authorization
 
-Access is granted by a human, not by a key you paste.
+Access is granted by a **human approving a consent screen**, not by a secret pasted into a client. An
+MCP client runs on a laptop or inside a chat product, where a partner key — which can act for your whole
+organisation and cannot be rotated out of that environment — has no business being.
 
-1. Start with [MCP in the Console](https://console.bravadotrade.com/endpoints/mcp); your client opens the discovered authorization endpoint.
-2. You sign in with your partner account (password plus your second factor).
-3. You approve a consent screen naming the application, your partner account and the permissions requested.
-4. The client receives a token scoped to that partner.
+<Steps>
+  <Step title="Discover">
+    The client reads `/.well-known/oauth-protected-resource` to find the authorization server, then its
+    metadata (endpoints at `/oauth/authorize`, `/oauth/token`, `/oauth/register`, `/oauth/revoke`, and
+    the signing keys at `/oauth/jwks`).
+  </Step>
+  <Step title="Register">
+    It registers itself via RFC 7591 Dynamic Client Registration. Registering grants nothing on its own.
+  </Step>
+  <Step title="Consent">
+    It opens the authorization endpoint; you sign in with your partner account and approve a screen
+    naming the application, your account and the permissions requested.
+  </Step>
+  <Step title="Token">
+    It receives a short-lived access token plus a rotating refresh token, scoped to the organisation you
+    approved and **audience-bound to the MCP server** — a token issued here cannot be replayed against
+    any other Bravado surface.
+  </Step>
+</Steps>
 
 <Warning>
-  The application name on the consent screen is **self-declared by the application** and is not verified by Bravado. Only approve a connection you started yourself.
+  The application name on the consent screen is **self-declared** and not verified by Bravado. Only
+  approve a connection you started yourself.
 </Warning>
 
-Your portal account must be linked to a Bravado partner, and that partner needs the **MCP Server** product enabled. The venue you query (Polymarket, or Predict.fun) must also be enabled on the account — see [Venues](/products/data-api#venues).
+Your account must be linked to a Bravado partner with the **MCP Server** product enabled, and the venue
+you query must be enabled on the account. **MCP is a separate product from the
+[Data API](/products/data-api)** — the same analytics, but an agent integration is a different purchase
+from a REST one, and `run_sql`'s cost is measured in data scanned rather than requests made.
 
-<Note>
-  **MCP is a separate product from the [Data API](/products/data-api).** Holding one does not grant the other. They serve the same analytics, but an agent integration is a different purchase from a REST integration, and `run_sql` runs queries whose cost is measured in data scanned rather than requests made. Ask your Bravado contact to enable **MCP Server** on your account.
-</Note>
-
-Two scopes are granted together by that product:
+Two scopes are granted together by the product:
 
 | Scope | What it allows |
 | --- | --- |
-| `mcp.read` | The curated tools — leaderboards, trader profiles, PnL, positions, activity, categories, reconciliation |
+| `mcp.read` | The curated tools — leaderboards, profiles, PnL, positions, trades, categories, reconciliation |
 | `mcp.query` | `run_sql`, the guarded read-only SQL surface |
 
-Revoke a connection at any time from **Settings → Connected applications** in the [portal](https://portal.bravadotrade.com/settings). The screen lists every application you have authorized, when it was connected, and when it last used its access.
-
-Revocation cuts the connection's refresh token immediately. An access token it was already issued is stateless and keeps working for up to **five minutes**, so if you believe an application is compromised, disconnect it and tell the Bravado team.
+Revoke a connection anytime from **Connected applications** in the
+[Console](https://console.bravadotrade.com). Revocation cuts the refresh token immediately; an
+already-issued stateless access token keeps working for up to **five minutes**, so if you believe an
+application is compromised, disconnect it and tell the Bravado team.
 
 ## Tools
 
-| Tool | What it returns |
-| --- | --- |
-| `get_leaderboard` | Traders ranked by realized PnL or volume over a window |
-| `get_trader_profile` | Full performance profile for any public address |
-| `get_trader_pnl_series` | PnL over time (realized, unrealized or total) |
-| `get_trader_positions` | Open or closed positions, marked to the latest CLOB mid |
-| `get_trader_trades` | Chronological activity, filterable by type |
-| `get_trader_categories` | PnL and volume broken down by market category |
-| `get_reconciliation_certificate` | Proof a wallet's statement is internally consistent |
-| `run_sql` | Read-only SQL against curated warehouse views |
+| Tool | Scope | Returns |
+| --- | --- | --- |
+| `get_leaderboard` | `mcp.read` | Traders ranked by realized PnL or volume over a window |
+| `get_trader_profile` | `mcp.read` | Full performance profile for any public address |
+| `get_trader_pnl_series` | `mcp.read` | PnL over time — realized, unrealized or total |
+| `get_trader_positions` | `mcp.read` | Open or closed positions, marked to the latest CLOB mid |
+| `get_trader_trades` | `mcp.read` | Chronological activity, filterable by type |
+| `get_trader_categories` | `mcp.read` | PnL and volume by market category |
+| `get_reconciliation_certificate` | `mcp.read` | Proof a wallet's statement is internally consistent |
+| `run_sql` | `mcp.query` | Read-only SQL against curated warehouse views |
 
-Every tool takes an optional `venue` (`polymarket` by default) and, where applicable, the standard [`window`](/products/data-api#the-window-parameter) values.
+Each curated tool takes an optional `venue` (`polymarket` by default) and, where applicable, the standard
+[`window`](/products/data-api#the-window-parameter) values.
 
 ### `run_sql`
 
-An escape hatch for analysis the purpose-built tools do not cover. It reads a set of curated views that already apply Bravado's accuracy rules — operator filtering, version deduplication, and the display conventions. Base tables are not reachable, so a query cannot accidentally bypass them.
-
-Queries carry hard limits on rows, execution time and bytes scanned, and every result reports what it actually read. Prefer a purpose-built tool where one fits: those numbers are reconciled, `run_sql` results are raw.
+An escape hatch for analysis the curated tools do not cover. It reads a set of **curated views** that
+already apply Bravado's accuracy rules — operator filtering, version deduplication, display conventions —
+so a query cannot bypass them; base tables are not reachable. Queries carry hard caps on rows, execution
+time and **bytes scanned**, a `LIMIT` is applied if you omit one, and every result reports whether it was
+truncated and exactly how many bytes ClickHouse read. Prefer a curated tool where one fits — its numbers
+are reconciled, `run_sql`'s are raw.
 
 ## Reading the numbers
 
-The MCP server returns the same figures as the [Data API](/products/data-api), computed by the same engine, so a number an agent reports agrees with your dashboards.
+The server publishes two conventions as readable resources an agent can load once:
 
-Two conventions matter enough that the server publishes them as readable resources the agent can load once:
-
-- **Numerics are JSON strings.** Parse them as arbitrary-precision decimals. Parsing as a float reintroduces exactly the rounding error the FIFO engine exists to avoid. See [Numeric conventions](/reference/numeric-conventions).
-- **Unknown is never zero.** A value the source cannot determine is returned as explicitly unknown, with its provenance. Rendering it as `0` states something false.
+- **Numerics are JSON strings.** Parse them as arbitrary-precision decimals. A float reintroduces exactly
+  the rounding error the FIFO engine exists to avoid. See [Numeric conventions](/reference/numeric-conventions).
+- **Unknown is never zero.** A value the source cannot determine is returned as explicitly unknown, with
+  its provenance. Rendering it as `0` states something false.
 
 ## Rate limits
 
-MCP requests are limited per connection rather than per IP, so one integration cannot consume another's budget. Two limits apply:
+Metering is **per connection** (partner account plus OAuth client), not per IP, so one integration cannot
+spend another's budget. Two limits apply:
 
-- a **request rate**, tied to your account tier
-- a **query budget** for `run_sql`, denominated in bytes scanned per hour
+| Limit | Applies to | On exceeding |
+| --- | --- | --- |
+| Request rate | Every MCP call | `429` with `Retry-After` |
+| Query budget (bytes scanned per hour) | `run_sql` only | The call is refused, naming the budget |
 
 <Note>
-  **MCP requests carry a 10× multiplier.** Every MCP call counts as **10** against your request-rate budget, weighting each request for the heavier analytics it runs. A single tool call is therefore the equivalent of ten REST requests, so size your agent's polling and batch loops accordingly.
+  **Each MCP call costs 10 credits** — a 10× multiplier over a Data API request — weighting it for the
+  heavier analytics it runs. The `run_sql` byte budget is metered separately. The curated tools are
+  unaffected by it, so an agent that exhausts the budget keeps working through them. See
+  [Rate limits](/reference/rate-limits) and [API Credits](/api-credits).
 </Note>
-
-Usage is metered per connection and per scope, so `mcp.read` and `mcp.query` are counted separately — a request count and the data actually scanned. That is what a `run_sql` result's reported byte figure corresponds to.
-
-Exceeding either returns a clear error naming which limit was hit and when it refills. The purpose-built tools are unaffected by the query budget.
-
-## Safety
-
-The surface is read-only by construction; there is no write tool to disable. When wiring an agent to Bravado more broadly:
-
-1. Keep trading on the [Trade API](/products/trade-api), where [idempotency keys](/reference/idempotency) and notional caps apply.
-2. Approve MCP connections only for applications you recognise.
-3. Review active connections in the portal periodically.
 
 ## Related
 
-- [Build with AI](/build-with-ai)
-- [AI agents use case](/use-cases/ai-agents)
-- [Data API](/products/data-api)
-- [Authentication](/authentication)
+- [Build with AI](/build-with-ai) — connecting Claude and other clients
+- [AI agents](/use-cases/ai-agents) — a worked integration
+- [Data API](/products/data-api) · [Authentication](/authentication)

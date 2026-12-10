@@ -1,80 +1,78 @@
 ---
-title: "Portfolio Dashboards and PnL Tracking"
+title: "Portfolio dashboards & PnL"
 sidebarTitle: "Portfolio dashboards"
-description: "Build portfolio dashboards and PnL trackers for prediction market wallets with the Bravado Data API."
-icon:
-  name: "chart-pie"
-  library: "lucide"
+description: "Every figure a prediction-market portfolio dashboard needs — cumulative PnL, cost basis, category exposure — on any public wallet, from one Data API."
+icon: "chart-pie"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+A venue's own app shows a wallet's current positions and cash. It does not show cumulative PnL over
+time, cost basis, category exposure, or a realized-versus-unrealized split. The [Data API](/products/data-api)
+returns all of it — on **any public wallet**, with no funded account required — because every figure is
+computed by the same share-level FIFO engine under [PMWAS](/products/data-api#accounting-coverage), so
+cost basis is consistent across every response a dashboard renders.
 
+## What to build on
 
-## The problem
-
-Polymarket's web app shows a user their current positions and cash balance. It does not show cumulative PnL over time, cost basis, category exposure, or realized vs. unrealized breakdowns. Traders who want any of that must either export CSVs or build it themselves.
-
-## What Bravado provides
-
-The Data API returns every field a full portfolio dashboard needs, on any Polymarket wallet:
-
-- `GET /traders/{address}/pnl` for lifetime cumulative PnL with realized and unrealized split.
-- `GET /traders/{address}/positions/active` for open positions with cost basis.
-- `GET /traders/{address}/positions/closed` for realized dispositions.
-- `GET /traders/{address}/categories` for exposure by category (sports, politics, crypto, etc.).
-- `GET /traders/{address}/metrics` for win rate, average hold time, and other summary stats.
-
-All PnL numbers are computed under [PMWAS](/products/data-api), so cost basis is consistent across every response.
-
-## APIs used
-
-| API | What a dashboard uses it for |
+| Panel | Surface |
 | --- | --- |
-| [Data API](/products/data-api) | Every figure the dashboard renders: PnL series, open and closed positions, category exposure, and summary metrics |
-| [Trade API](/products/trade-api) | Live balances and positions when the dashboard covers the user's own Bravado account rather than a public wallet |
-| [UMA API](/products/uma-api) | Whether an open position is awaiting resolution rather than still trading |
+| Cumulative PnL (realized + unrealized split) | `GET /trader-analytics/traders/{address}/pnl` |
+| Open positions with cost basis | `GET /trader-analytics/traders/{address}/positions?status=open` |
+| Realized dispositions | `GET /trader-analytics/traders/{address}/positions?status=closed` |
+| Exposure by category | `GET /trader-analytics/traders/{address}/categories` |
+| Summary metrics (win rate, drawdown, streak) | `GET /trader-analytics/traders/{address}/metrics` |
 
-## Worked example
+## Steps
 
-Assemble a portfolio snapshot for a wallet in a single function:
+<Steps>
+  <Step title="Resolve the wallet">
+    A bare 40-hex address works; the `0x` prefix is optional and matching is case-insensitive, so a
+    leaderboard row drops straight into these calls.
+  </Step>
+  <Step title="Fetch the panels in parallel">
+    The panels are independent reads — fan them out and assemble one snapshot.
+  </Step>
+  <Step title="Mark the resolution state">
+    An open position may be *awaiting resolution* rather than still trading. Flag it from
+    [UMA resolution](/products/uma-api) so the dashboard never shows redeemable money that is not yet
+    accessible.
+  </Step>
+</Steps>
+
+## A one-call snapshot
 
 ```python
-from bravado_auth import session as http, BravadoAuth
-import os, requests, concurrent.futures
-
-API = "https://partner-api.bravadotrade.com"
-H = {}
+import concurrent.futures
+from bravado_auth import session as http
+BASE = "https://partner-api.bravadotrade.com"
 
 def snapshot(addr):
-    def fetch(path):
-        return http.get(f"{API}{path}", headers=H).json()
-
+    def fetch(path, **q):
+        return http.get(f"{BASE}/trader-analytics/traders/{addr}{path}", params=q).json()
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as ex:
-        pnl = ex.submit(fetch, f"/traders/{addr}/pnl")
-        positions = ex.submit(fetch, f"/traders/{addr}/positions/active?limit=100")
-        categories = ex.submit(fetch, f"/traders/{addr}/categories")
-        metrics = ex.submit(fetch, f"/traders/{addr}/metrics")
+        jobs = {
+            "pnl":        ex.submit(fetch, "/pnl", window="all"),
+            "positions":  ex.submit(fetch, "/positions", status="open", limit=100),
+            "categories": ex.submit(fetch, "/categories"),
+            "metrics":    ex.submit(fetch, "/metrics"),
+        }
+    return {k: j.result() for k, j in jobs.items()}
 
-    return {
-        "pnl": pnl.result(),
-        "positions": positions.result(),
-        "categories": categories.result(),
-        "metrics": metrics.result(),
-    }
-
-print(snapshot("0xabc..."))
+print(snapshot("0xabc…"))
 ```
-
-Four parallel Analytics calls, one snapshot. Cache aggressively per wallet; these responses are cheap to compute server-side but not free.
 
 ## Product patterns
 
-- **Self-service.** User connects their wallet, sees their own dashboard. No auth beyond wallet address.
-- **Multi-wallet.** Watchlist of wallets. Great for portfolio managers.
-- **Comparative.** Two wallets side by side, useful for followers evaluating whether to copy-trade a leader.
+- **Self-service.** A user pastes a wallet and sees their own dashboard — no auth beyond the address.
+- **Multi-wallet.** A watchlist of wallets for a portfolio manager.
+- **Comparative.** Two wallets side by side, for a follower evaluating a prospective leader.
+
+## Things that will bite you
+
+- **Cache per wallet.** Responses are cheap but not free; a short cache removes most repeat load. See [Rate limits](/reference/rate-limits).
+- **Parse PnL as decimals.** A float makes the dashboard disagree with the venue. See [Numeric conventions](/reference/numeric-conventions).
+- **Read the disclosure.** Full PMWAS statements exist for processed Polymarket wallets; others use a FIFO fallback with different coverage, and each response says which. See [accounting coverage](/products/data-api#accounting-coverage).
 
 ## Related
 
-- [Guide: Build a PnL leaderboard](/guides/pnl-leaderboard)
-- [Data API: PMWAS accounting](/products/data-api)
-- [Data API reference](/api/analytics/overview)
+- [Data API](/products/data-api) · [UMA resolution](/products/uma-api)
+- [Tax & accounting tooling](/use-cases/tax-accounting-tooling) · [Copy trading](/use-cases/copy-trading)

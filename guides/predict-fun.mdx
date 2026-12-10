@@ -1,16 +1,49 @@
 ---
-title: "Predict.fun API Guides"
+title: "Predict.fun"
 sidebarTitle: "Predict.fun"
-description: "Build with Predict.fun trading, trader analytics and live order books through Bravado."
+description: "Get started with Predict.fun data on Bravado: core trader analytics and live order books, under the /predict path and the /stream/predictfun sockets."
 icon: "/logo/predict-fun.png"
 ---
 
-Use Bravado to execute trades, analyze wallets and stream live order books on Predict.fun.
+Bravado serves **core trader analytics** and **live order books** for Predict.fun through the same
+credential model as Polymarket. The analytics surface lives under a `/predict` segment; the live book is
+a separate venue socket. One `analytics.read` key with Predict.fun enabled reaches the REST analytics;
+the sockets use a `stream.read` Market Data key.
 
-- [Trade API](/markets/predict-fun/trade-api): route requests with `venue: predictfun`.
-- [Data API](/markets/predict-fun/data-api): profiles, PnL, positions, trades, categories and leaderboards under `/trader-analytics/predict/`.
-- [Order-book WebSockets](/api/market-data/venue-order-books): connect to `/stream/predictfun/partner` and subscribe by outcome token ID.
+## What is available
 
-Your Data API credential needs `analytics.read` and Predict.fun enabled. Contact Bravado for evaluation access and integration assistance; no trading permission is required for analytics.
+| Product | Surface | Notes |
+| --- | --- | --- |
+| [Data API](/markets/predict-fun/data-api) | `/trader-analytics/predict/*` | Profiles, PnL, positions, trades, categories, leaderboards. Realized PnL is already **net of fees** on this venue. |
+| [Order-book WebSockets](/api/market-data/venue-order-books) | `wss://…/stream/predictfun/partner` | Subscribe by outcome token id. |
 
-Copytrade, Combos, PMWAS statements, tax reports and entity rollups are not currently available on Predict.fun. See [venue coverage](/markets/predict-fun/overview).
+<Note>
+  PMWAS statements, tax reports, reconciliation, entity rollups, combos and perps data are **Polymarket
+  only** today. See [venue coverage](/markets/predict-fun/overview).
+</Note>
+
+## A first read
+
+Insert `/predict` after `/trader-analytics`; everything else matches the Polymarket contract.
+
+```bash
+curl "https://partner-api.bravadotrade.com/trader-analytics/predict/leaderboard?window=7d" \
+  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
+  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
+  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>"
+```
+
+Your Data API credential needs `analytics.read` and Predict.fun enabled on the account; a request to a
+venue the account lacks is `403 VENUE_NOT_ENABLED`. No trading permission is required for analytics —
+contact Bravado for evaluation access and venue enablement.
+
+## Conventions carry over
+
+Prices are decimal-probability strings, numbers are JSON strings, and paging follows the same cursor
+model as Polymarket. See [Numeric conventions](/reference/numeric-conventions) and
+[Pagination](/reference/pagination).
+
+## Related
+
+- [Predict.fun coverage](/markets/predict-fun/overview) · [Data API on Predict.fun](/markets/predict-fun/data-api)
+- [Market Data](/products/market-data) · [Authentication](/authentication)

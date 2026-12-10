@@ -1,96 +1,75 @@
 ---
-title: "Copy-Trading and Social Trading Products"
-sidebarTitle: "Copy and social trading"
-description: "Build a copy-trading or social trading product on prediction markets with the Bravado Copytrade API."
-icon:
-  name: "users-round"
-  library: "lucide"
+title: "Copy & social trading data"
+sidebarTitle: "Copy trading"
+description: "The discovery and tracking data behind a copy-trading product: leaderboards to find leaders, profiles to vet them, and trade history to follow their fills."
+icon: "users"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+A copy- or social-trading product lives or dies on three data questions: **who is worth following, are
+they actually good, and what did they just do?** Bravado answers all three as read-only analytics —
+ranked leaderboards, per-wallet performance, and a wallet's trade stream — so you build the product
+around grounded numbers instead of reconstructing each trader's record from raw on-chain data.
 
+<Note>
+  This use case is about consuming copy and leaderboard **data**. Bravado does not execute mirrored
+  trades for you; it supplies the discovery, vetting and tracking signals your product acts on.
+</Note>
 
-## The problem
+## What to build on
 
-Retail interest in prediction markets is high but sophistication is uneven. A product that lets a user pick a top trader and automatically mirror their fills combines a proven UX pattern (Etoro-style copy trading) with a market that has no native copy-trading feature. Building this from scratch requires watching every fill on-chain, replaying it against a follower wallet, handling partial fills, and reconciling.
+| Question | Product | Surface |
+| --- | --- | --- |
+| Who to follow | [Data API](/products/data-api) | `GET /trader-analytics/leaderboard` — rank by realized PnL or volume over a window |
+| Are they good | [Data API](/products/data-api) | `GET /trader-analytics/traders/{address}` — PnL, win rate, drawdown, streak, category mix |
+| What they just did | [Data API](/products/data-api) | `GET /trader-analytics/traders/{address}/trades` — chronological fills, keyset-paged |
+| Live, as it happens | [Market Data](/products/market-data) | Enriched trade feed — each fill already carries the owner wallet |
 
-## What Bravado provides
+## Steps
 
-The Copytrade API is a purpose-built engine that:
+<Steps>
+  <Step title="Rank candidates">
+    Pull the leaderboard for your window and ranking column. The ranking runs server-side over the full
+    candidate set with a deterministic tie-break, so pages never overlap.
+  </Step>
+  <Step title="Vet each leader">
+    Fetch the profile. A high headline PnL on thin trade counts is noise; read win rate, drawdown and
+    trade count together, and check category exposure so a follower knows what they are copying.
+  </Step>
+  <Step title="Track their fills">
+    Follow the leader's trade history by cursor, or subscribe to the live trade feed and filter to the
+    wallet. Each fill carries the owner wallet inline — no second lookup to attribute it.
+  </Step>
+</Steps>
 
-- Subscribes a follower wallet to a leader wallet's fills.
-- Mirrors each leader fill according to configurable sizing modes: `proportional`, `fixed`, or `capped`.
-- Enforces per-fill and per-day notional limits.
-- Restricts mirroring by category, market, or outcome.
-- Emits mirrored fill events with cross-references to the leader's original fill.
-
-Polymarket does not offer a native equivalent. Every copy-trading product on Polymarket is running its own version of this engine or is using Bravado.
-
-## APIs used
-
-| API | What a copy-trading product uses it for |
-| --- | --- |
-| [Copytrade API](/products/copytrade-api) | Subscriptions, sizing modes, filters, risk controls, and simulation |
-| [Data API](/products/data-api) | Evaluating a prospective leader before subscribing: PnL curve, win rate, and category exposure |
-| [Trade API](/products/trade-api) | The execution layer mirrored fills run through, plus balances and positions for the follower |
-
-## Worked example
-
-Provision a follower, subscribe to a leader, and print mirrored fills:
+## Find and vet a leader
 
 ```python
-from bravado_auth import session as http, BravadoAuth
-import os, uuid, time, requests
+from bravado_auth import session as http
+BASE = "https://partner-api.bravadotrade.com"
 
-API = "https://partner-api.bravadotrade.com"
-KEY = os.environ["BRAVADO_API_KEY"]
-H = {"Content-Type": "application/json"}
+board = http.get(f"{BASE}/trader-analytics/leaderboard",
+                 params={"window": "30d", "sort": "realized_pnl", "limit": 50}).json()
 
-def new_key():
-    return {"Idempotency-Key": str(uuid.uuid4())}
-
-# 1. Pick a leader from the leaderboard.
-leaderboard = http.get(f"{API}/leaderboard?window=30d&order=pnl&limit=1", headers=H).json()
-leader = leaderboard["traders"][0]["address"]
-
-# 2. Subscribe with proportional sizing and a per-fill cap.
-sub = http.post(f"{API}/v2/trade/copytrade/subscriptions", headers={**H, **new_key()}, json={
-    "leader_address": leader,
-    "sizing_mode": "proportional",
-    "sizing_factor": "0.10",
-    "max_notional_per_fill": "100.00",
-    "daily_notional_limit": "1000.00",
-}).json()
-
-# 3. Stream mirrored fills.
-seen = set()
-while True:
-    fills = http.get(
-        f"{API}/v2/trade/copytrade/subscriptions/{sub['subscription_id']}/fills?limit=100",
-        headers=H,
-    ).json()
-
-    for f in fills["fills"]:
-        if f["fill_id"] in seen:
-            continue
-        seen.add(f["fill_id"])
-        print(f"[{f['created_at']}] mirrored leader fill {f['leader_fill_id']}: "
-              f"{f['side']} {f['filled_size']} @ ${f['average_price']}")
-    time.sleep(5)
+for row in board["traders"]:
+    p = http.get(f"{BASE}/trader-analytics/traders/{row['address']}",
+                 params={"window": "30d"}).json()
+    if int(p["trade_count"]) >= 100 and float(p["win_rate"]) >= 0.55:
+        print(row["address"], p["realized_pnl"], p["win_rate"])
 ```
 
 ## Product patterns
 
-Two common product shapes on top of the Copytrade API:
+- **Follow-a-trader.** A curated shortlist, each with a verifiable record and category breakdown.
+- **Basket.** Several leaders weighted together, so one trader's drawdown does not define the follower's.
+- **Leaderboard explorer.** The ranked board as a discovery surface in its own right, with profiles on click.
 
-1. **Follow-a-trader.** User picks one leader from a curated list. Simple, low-cognitive-load onboarding.
-2. **Basket.** User subscribes to many leaders at once with different sizing weights. Reduces single-trader risk.
+## Things that will bite you
 
-Both are single-API-call operations once a follower is provisioned. See the [guide](/products/copytrade-api) for a starter implementation.
+- **Vet on more than headline PnL.** Win rate, drawdown and trade count separate skill from a lucky streak. See [Data API key metrics](/products/data-api).
+- **`fees_scope` changed.** On day windows the leaderboard now reports the window's fees, not all-time — read the field. See the [changelog](/reference/changelog).
+- **A new fill may arrive mid-page.** Keyset cursors make the trade walk safe against that. See [Pagination](/reference/pagination).
 
 ## Related
 
-- [Guide: Build a copy-trading bot](/guides/copy-trading-bot-50-lines)
-- [Guide: Track a whale wallet](/guides/track-whale-wallet)
-- [Concept: Copy trading](/products/copytrade-api)
-- [Copytrade API reference](/api/copytrade/overview)
+- [Data API](/products/data-api) · [Market Data](/products/market-data)
+- [Portfolio dashboards](/use-cases/portfolio-dashboards) · [Terminals](/use-cases/terminals)

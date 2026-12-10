@@ -1,61 +1,68 @@
 ---
-title: "Bravado SDKs"
+title: "SDKs"
 sidebarTitle: "Overview"
-description: "Typed client libraries for the Bravado APIs in TypeScript and Python."
-icon:
-  name: "package"
-  library: "lucide"
+description: "The Bravado client is a thin signed-HTTP layer, not a heavyweight SDK. Drop in the HMAC helper, point it at a Data API endpoint, and parse the response as decimals."
+icon: "cube"
 ---
 
-Bravado will ship typed client libraries for TypeScript and Python covering the Trade, Copytrade, and Data APIs. The SDKs are generated from the OpenAPI spec, so every endpoint documented on this site is available as a typed method.
-
-<Warning>
-  The official Bravado SDKs are in development. This page and its sub-pages describe the planned surface. If you need typed access today, generate a client from the OpenAPI spec (see below) or use the REST endpoints directly.
-</Warning>
-
-{/* TODO: Confirm SDK release timeline and package names, then remove the warning above. */}
-
-## Languages
+The Data API is plain signed HTTP, so the "SDK" is small by design: a **drop-in HMAC helper** plus your
+language's HTTP client. There is no code generation step and no version to keep in lockstep with the
+API — a new endpoint is immediately callable the moment it ships. The helpers below are the same ones on
+the [Authentication](/authentication-examples) page; the SDK pages wrap them in a typed client and show
+the per-product calls.
 
 <CardGroup cols={2}>
   <Card title="TypeScript" icon="js" href="/sdk/typescript">
-    Node.js and modern browsers. Full type coverage of requests and responses.
+    A `bravadoFetch` wrapper for Node.js, with typed Data API responses.
   </Card>
-
   <Card title="Python" icon="python" href="/sdk/python">
-    Sync and async clients. Pydantic-typed request and response models.
+    A signed `requests.Session` and typed `Decimal` parsing.
   </Card>
 </CardGroup>
 
-## Design principles
+## What the client gives you
 
-Both SDKs share the same design:
+Every language page builds the same four things on top of the signing helper:
 
-- **1:1 endpoint coverage.** Every REST endpoint has a method with the same name.
-- **Strong types on numeric fields.** Prices, sizes, and PnL values are exposed as `Decimal` (Python) and `string` in TypeScript with a helper to convert to arbitrary-precision math. Numbers are never returned as floats. See [Numeric conventions](/reference/numeric-conventions).
-- **Automatic idempotency.** Every mutating method accepts an optional `idempotency_key`. If omitted, the SDK generates one and passes it through. Retries reuse the key automatically. See [Idempotency](/reference/idempotency).
-- **Retry with backoff.** Built-in exponential backoff with jitter on 429 and 5xx responses. `Retry-After` headers are honored.
-- **Configurable base URL.** Point at production, staging, or a local mock.
+- **Signing.** A fresh HMAC-SHA256 signature on every request, including retries. The helper refuses any
+  origin but the HTTPS Partner API and refuses to follow redirects, which would change the signed path.
+  See [Authentication](/authentication).
+- **Exact numerics.** Responses are parsed with an arbitrary-precision decimal type, never a float.
+  See [Numeric conventions](/reference/numeric-conventions).
+- **Backoff.** `Retry-After` on a `429`, exponential backoff on a `5xx`, and a retry on a code-less edge
+  `504` — all safe because reads are idempotent. See [Rate limits](/reference/rate-limits).
+- **One base URL.** `https://partner-api.bravadotrade.com`. The read products hang off it by prefix.
 
-## Generating a client today
+## Credentials
 
-Until the official SDKs ship, you can generate a client from the OpenAPI spec using the generator of your choice.
-
-{/* TODO: Publish the OpenAPI spec at a stable URL (e.g. https://bravado.mintlify.app/openapi.yaml) and document it here. */}
-
-Once the spec is available, standard generators work:
+Create a key with the **`analytics.read`** scope under the Data API product in the
+[Console](https://console.bravadotrade.com/endpoints), and set the secret server-side:
 
 ```bash
-# TypeScript
-npx openapi-typescript https://bravado.mintlify.app/openapi.yaml -o bravado.d.ts
-
-# Python
-pip install openapi-python-client
-openapi-python-client generate --url https://bravado.mintlify.app/openapi.yaml
+export BRAVADO_API_KEY="…"      # public key
+export BRAVADO_API_SECRET="…"   # secret — shown once, keep it out of client code
 ```
+
+<Warning>
+  These credentials sign requests for your whole organisation. Keep them in a server environment; never
+  ship them to a browser or mobile client. For AI clients that cannot hold a secret, use the
+  [MCP server](/products/mcp-server)'s OAuth flow instead.
+</Warning>
+
+## The products a client reaches
+
+One `analytics.read` credential, all read products, distinguished by prefix:
+
+| Prefix | Product |
+| --- | --- |
+| `/trader-analytics/…` | [Data API](/products/data-api) — leaderboards, profiles, PnL, positions, trades, tax |
+| `/v2/data/combos/…` | [Combos data](/api/combos-data/overview) |
+| `/perps/…` | [Perps data](/products/perps-data) |
+| `/uma/…` | [UMA data](/products/uma-api) |
+| `/market-data/v1/…` | [Market data](/products/market-data) — Kalshi native, liquidity, captured depth |
 
 ## Related
 
-- [TypeScript SDK](/sdk/typescript)
-- [Python SDK](/sdk/python)
-- [Build with AI](/build-with-ai)
+- [Authentication](/authentication-examples) — the signing helpers in full
+- [Numeric conventions](/reference/numeric-conventions) — why every number is a string
+- [Build with AI](/build-with-ai) — the MCP route for agent clients

@@ -1,101 +1,92 @@
 ---
-title: "Tax and Accounting Tooling for Prediction Market Traders"
+title: "Tax & accounting tooling"
 sidebarTitle: "Tax and accounting tooling"
-description: "Build tax and accounting products for prediction market traders with the Bravado Data API tax statement endpoints."
-icon:
-  name: "receipt"
-  library: "lucide"
+description: "Build tax and accounting products on prediction-market activity: per-disposition detail, reconciliation, and a disclosure on every response that says exactly what it could not compute."
+icon: "receipt"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+Prediction-market gains and losses have to be reported, and a venue's CSV export does not carry the
+required fields. Reconstructing them by hand means replaying every disposition — a sale, a merge, a
+market resolution — with cost basis and proceeds, while treating the cash collected from an
+already-resolved position as a cash event, not a second disposition. The [Data API](/products/data-api)
+does that replay under [PMWAS](/products/data-api#accounting-coverage) and returns per-disposition
+detail a preparer can verify.
 
+## What to build on
 
-## The problem
-
-Prediction-market gains and losses need to be reported to tax authorities in most jurisdictions. On Polymarket, that means reconstructing every disposition (sale, merge, market resolution) with cost basis and proceeds; collecting the cash from a position that already resolved (a redemption) is a cash event, not a second disposition, over an entire tax year, and producing a document a preparer can hand to the tax authority. Wallet-level exports from Polymarket's UI do not contain the required fields.
-
-## What Bravado provides
-
-- **Tax reports** via `GET /traders/{address}/tax-report` with per-disposition detail and summary totals.
-- **R1 statements** via `GET /traders/{address}/statements/r1` for standalone access to disposition rows without the parent wrapper.
-- **Reconciliation statements** via `GET /traders/{address}/reconciliation` cross-checking Bravado's computed balance against on-chain state.
-- **PMWAS methodology** documented in [PnL methodology](/products/data-api) so a preparer can verify the numbers.
-
-## What each response states it cannot compute
-
-Every tax-report response names its source in `disclosure`. Wallets in the PMWAS batch carry per-lot acquisition dates, `SHORT`/`LONG` terms and per-year income and flows. For every other wallet (`disclosure.source: "engine-fallback"`):
-
-- `date_acquired` and `term` are `"UNKNOWN"` on every 8949 row, and `short_term` / `long_term` are `null`: no holding period is claimed that cannot be computed.
-- `income_total_uusdc`, `deposits_uusdc` and `withdrawals_uusdc` are `null` and listed in `not_computed`, never `0`. All-time program income is `income_all_time` and is not in `net_taxable_uusdc`.
-- Fees are inside proceeds and cost basis: `fees_uusdc` is a memo and `fees_deducted_from_net_taxable` is `false`.
-- A redemption of an already-resolved position is a cash event reported as `years[].redemption_cash`, not a disposition row.
-- `total_rows` (and `X-Total-Rows` on the CSV) is the number of rows in the whole period; a CSV without `limit` streams all of them.
-
-## APIs used
-
-| API | What a tax workflow uses it for |
+| Need | Surface |
 | --- | --- |
-| [Data API](/products/data-api) | R1 dispositions, per-year tax reports, and the R8 reconciliation certificate |
-| [UMA API](/products/uma-api) | Resolution dates, which determine when a gain or loss is realised |
+| Per-disposition rows (Form 8949 shape) | `GET /trader-analytics/traders/{address}/tax-report` |
+| Standalone disposition rows, paged | `GET /trader-analytics/traders/{address}/statements/r1` |
+| Reconciliation certificate | `GET /trader-analytics/traders/{address}/reconciliation` |
+| Resolution dates (when a gain is realised) | [UMA resolution](/products/uma-api) |
 
-## Worked example
+## Every response states what it could not compute
 
-Generate a year-end statement CSV for a client wallet:
+This is the feature that makes the data defensible: a response **never guesses**. Each tax report names
+its source in `disclosure`. Wallets in the PMWAS batch carry per-lot acquisition dates, `SHORT`/`LONG`
+terms and per-year income and flows. For every other wallet (`disclosure.source: "engine-fallback"`):
+
+- `date_acquired` and `term` are `"UNKNOWN"` on every 8949 row, and `short_term`/`long_term` are
+  `null` — no holding period is claimed that cannot be computed.
+- `income_total_uusdc`, `deposits_uusdc` and `withdrawals_uusdc` are `null` and listed in
+  `not_computed`, never `0`. All-time program income is `income_all_time`, and it is **not** folded into
+  `net_taxable_uusdc`.
+- Fees are already inside proceeds and cost basis: `fees_uusdc` is a memo, and
+  `fees_deducted_from_net_taxable` is `false` — never subtract them a second time.
+- A redemption of an already-resolved position is a cash event reported as `years[].redemption_cash`,
+  not a disposition row.
+- `total_rows` (and `X-Total-Rows` on the CSV) is the row count for the whole period; a CSV without
+  `limit` streams all of them.
+
+## Export a year of dispositions
 
 ```python
-from bravado_auth import session as http, BravadoAuth
-import os, requests, csv
-
-API = "https://partner-api.bravadotrade.com"
-H = {}
+import csv
+from bravado_auth import session as http
+BASE = "https://partner-api.bravadotrade.com"
 
 def fetch_r1(addr, year):
-    rows, offset = [], 0
+    rows, cursor = [], None
     while True:
-        r = http.get(
-            f"{API}/traders/{addr}/statements/r1",
-            params={"year": year, "limit": 1000, "offset": offset},
-            headers=H,
-        ).json()
-        rows.extend(r["dispositions"])
-        if not r["has_more"]:
+        params = {"year": year, "limit": 5000}
+        if cursor:
+            params["cursor"] = cursor
+        page = http.get(f"{BASE}/trader-analytics/traders/{addr}/statements/r1", params=params).json()
+        rows.extend(page["dispositions"])
+        if not page["has_more"]:
             return rows
-        offset += 1000
+        cursor = page["next_cursor"]       # "<batch_block>:<row_seq>", opaque
 
 def to_csv(rows, path):
-    fields = [
-        "acquired_at", "disposed_at", "proceeds", "cost_basis",
-        "realized_pnl", "hold_period", "market_id", "outcome",
-    ]
+    fields = ["date_acquired", "date_sold", "proceeds", "cost_basis", "realized_pnl", "term", "market_id", "outcome"]
     with open(path, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=fields)
-        w.writeheader()
-        for row in rows:
-            w.writerow({k: row[k] for k in fields})
+        w = csv.DictWriter(f, fieldnames=fields); w.writeheader()
+        for r in rows:
+            w.writerow({k: r.get(k) for k in fields})
 
-rows = fetch_r1("0xabc...", 2025)
-to_csv(rows, "client_2025_dispositions.csv")
+rows = fetch_r1("0xabc…", 2026)
+to_csv(rows, "client_2026_dispositions.csv")
 print(f"Exported {len(rows)} dispositions")
 ```
 
-Each row of a PMWAS-batch wallet has enough detail to file a Form 8949-style report; for other wallets use the tax-report 8949 rows, whose acquisition date and term are `UNKNOWN` (see above).
-
 ## Product patterns
 
-- **Turbotax-style import.** Serve dispositions as CSV in the format a specific tax software ingests.
-- **CPA workflow.** Bulk download for a portfolio of client wallets.
-- **Live tax dashboard.** Show projected year-to-date liability with per-market drill-down.
+- **Tax-software import.** Serve dispositions in the exact CSV shape a given product ingests.
+- **CPA workflow.** Bulk download across a portfolio of client wallets.
+- **Live tax dashboard.** Projected year-to-date liability with per-market drill-down.
 
-## Verifying the numbers
+## Verify the numbers
 
-Every disposition returned by the API can be reconstructed from the underlying fills using the [PMWAS methodology](/products/data-api). If a client's preparer disputes a number, cross-check by pulling the raw fills from `GET /traders/{address}/trades` and applying the standard.
+Every disposition can be reconstructed from the underlying fills under the PMWAS methodology. If a
+preparer disputes a figure, pull the raw fills from `…/traders/{address}/trades` and apply the standard.
 
 <Warning>
-  Bravado provides accounting data, not tax advice. Confirm the correct treatment of prediction-market gains and losses in your jurisdiction with a qualified tax professional.
+  Bravado provides accounting **data**, not tax advice. Confirm the treatment of prediction-market gains
+  and losses in your jurisdiction with a qualified professional.
 </Warning>
 
 ## Related
 
-- [Guide: Generate a US tax statement](/guides/us-tax-statement)
-- [Data API: PMWAS accounting](/products/data-api)
-- [Analytics: tax report endpoint](/api/analytics/trader-tax-report)
+- [Data API: accounting](/products/data-api#accounting-coverage) · [UMA resolution](/products/uma-api)
+- [Portfolio dashboards](/use-cases/portfolio-dashboards) · [Pagination](/reference/pagination)

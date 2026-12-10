@@ -1,35 +1,63 @@
 ---
-title: "Quant Research and Historical Analysis"
+title: "Funds & research"
 sidebarTitle: "Quant research"
-description: "Pull historical prediction market trade, position, and PnL data for quant research and backtesting with the Bravado Data API."
-icon:
-  name: "flask-conical"
-  library: "lucide"
+description: "Pull wallet history, PnL series, live order books and bounded historical depth for backtests and quant research — with every gap disclosed rather than filled."
+icon: "flask"
 ---
 
-## Research with wallet and market data
+Research needs data you can trust the shape of: a wallet's full trade history, PnL computed one
+consistent way, live book observations going forward, and point-in-time historical depth for backtests.
+Bravado serves all of it read-only, and — the part that matters for research — **discloses gaps rather
+than filling them**, so a backtest is never silently fed interpolated data.
 
-Use [Data API](/products/data-api) for wallet trade history, positions and PnL series on Polymarket and Predict.fun. Use [live order books](/api/market-data/venue-order-books) to collect forward-looking market observations.
+## Research inputs
 
-| Research input | Interface |
+| Input | Surface |
 | --- | --- |
 | Wallet trades | `GET /trader-analytics/traders/{address}/trades` |
 | Wallet positions | `GET /trader-analytics/traders/{address}/positions` |
-| Wallet PnL | `GET /trader-analytics/traders/{address}/pnl` |
+| Wallet PnL series | `GET /trader-analytics/traders/{address}/pnl` |
 | Trader discovery | `GET /trader-analytics/leaderboard` |
+| Forward order-book observations | [Market Data](/products/market-data) order-book sockets |
+| Point-in-time historical depth | [Kalshi historical depth](/api/market-data/kalshi-history) under `/market-data/v1` |
+| Funding / basis / OI history | [Perps data](/products/perps-data) `/perps/*` |
 
-For Predict.fun, insert `/predict` after `/trader-analytics`. Sign requests using [Data API authentication](/products/data-api#authentication).
+For Predict.fun, insert `/predict` after `/trader-analytics`. Sign every request with
+[Data API authentication](/products/data-api#authentication).
 
-Positions describe current/open or closed holdings; this endpoint is not an arbitrary historical timestamp reconstruction API. `/trader-analytics/trades` is wallet-scoped activity, not an unrestricted global historical tape.
+<Note>
+  Scope these for what they are. `…/positions` describes current and closed holdings — it is not an
+  arbitrary-timestamp reconstruction API. `…/trades` is **wallet-scoped** activity, not an unrestricted
+  global tape. For market-state replay, use the historical-depth surface, which is generation-scoped and
+  bounded.
+</Note>
 
-## Historical market datasets
+## Historical datasets
 
-For historical L2, OHLCV, open-interest series or Parquet delivery, see [historical data coverage](/api/market-data/historical-data). We can scope a dataset around your markets and date range, including construction of additional research features from available sources.
+Live surfaces cover forward observation and bounded point-in-time reads. For **historical L2 events,
+OHLCV, open-interest series or Parquet extracts** over a date range, Bravado scopes a delivery from
+available archives — [contact us](/products/market-data#historical-data-and-custom-delivery) with your
+markets and window.
 
-Agree coverage, gaps, time resolution and delivery dates with Bravado before relying on a dataset for backtesting. Wallet history, sampled prices and full market-state replay have different coverage.
+<Warning>
+  Agree coverage, gaps, time resolution and delivery dates with Bravado **before** relying on a dataset
+  for a backtest. Wallet history, sampled prices and full market-state replay have different coverage,
+  and a disclosed gap is a research fact, not an outage.
+</Warning>
 
 ## Accounting and numerics
 
-Read the response's accounting disclosures. Full PMWAS statements and reconciliation are available for processed Polymarket wallets; tax-report fallbacks have different coverage. See [accounting coverage](/products/data-api#accounting-coverage).
+- Read each response's accounting disclosure. Full PMWAS statements and reconciliation exist for
+  processed Polymarket wallets; tax-report fallbacks have different lot-level coverage. See
+  [accounting coverage](/products/data-api#accounting-coverage).
+- Parse every numeric field as an arbitrary-precision decimal. A float corrupts PnL and price exactly
+  where a backtest is most sensitive. See [Numeric conventions](/reference/numeric-conventions).
+- Preserve returned cursors when resuming a large extract — keyset paging is stable against new rows.
+  See [Pagination](/reference/pagination).
+- **Unknown is never zero.** A value the source cannot determine is returned as explicitly unknown with
+  its reason; treat it as missing data, not a `0` observation.
 
-Parse decimal strings with arbitrary-precision arithmetic. Follow each endpoint's [pagination contract](/reference/pagination) and preserve returned cursors when resuming extraction.
+## Related
+
+- [Data API](/products/data-api) · [Market Data](/products/market-data) · [Perps data](/products/perps-data)
+- [Algorithmic trading bots](/use-cases/algorithmic-trading-bots) · [AI agents](/use-cases/ai-agents)
