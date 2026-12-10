@@ -43,7 +43,7 @@ When a field or endpoint is scheduled for removal, Bravado:
 
 1. Announces it in the [changelog](/reference/changelog).
 2. Emits `Deprecation` and `Sunset` headers on the affected responses.
-3. Keeps it working for at least **90 days** after the announcement.
+3. Keeps it working until the date carried in the `Sunset` header, with enough lead time to migrate.
 
 ```http
 HTTP/1.1 200 OK

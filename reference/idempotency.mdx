@@ -42,7 +42,7 @@ A retry that matches a prior request within the retention window returns the ori
 
 ## Retention window
 
-Keys are retained for **24 hours**. A retry inside the window replays the original response; a retry
+Keys are retained for a bounded window. A retry inside the window replays the original response; a retry
 after it has expired is treated as a fresh request and metered again.
 
 ## Conflicting reuse
