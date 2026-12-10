@@ -1,39 +1,87 @@
 ---
-title: "GET /healthz: Data API Liveness Probe"
+title: "Liveness probe"
 sidebarTitle: "/healthz"
-api: "GET /trader-analytics/healthz"
-description: "Unauthenticated liveness probe for the Bravado Data API."
+description: "Unauthenticated liveness probe for the Trader Analytics Data API — a 200 when the service is reachable."
+icon: "heart-pulse"
 ---
 
-Returns `200` when the Data API is healthy. No authentication required.
+Returns `200` when the Trader Analytics service is reachable. This is the one endpoint on the surface that takes **no authentication**, so it is safe to call from a status page or an uptime monitor. It proxies the upstream `/healthz` verbatim.
+
+<Note>
+  A healthy probe means the service answers — it does not certify data freshness for any wallet. A specific wallet can still be mid-computation and return `503`/`404` on its own reads.
+</Note>
+
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/trader-analytics/healthz
+https://partner-api.bravadotrade.com/trader-analytics
 ```
 
-### Response
+**Public — no credentials.** GET/HEAD only. No credit is charged.
 
-<ResponseField name="ok" type="boolean">
-  `true` when the service is healthy.
-</ResponseField>
+## Request
 
-<ResponseField name="ts" type="string">
-  RFC 3339 UTC timestamp.
-</ResponseField>
+| Method & path | Description |
+| --- | --- |
+| `GET /healthz` | Polymarket analytics liveness |
+| `GET /predict/healthz` | predict.fun analytics liveness |
 
-### Example
+## Parameters
+
+None.
+
+## Request example
 
 <CodeGroup>
 
 ```bash cURL
-curl https://partner-api.bravadotrade.com/trader-analytics/healthz
+curl "https://partner-api.bravadotrade.com/trader-analytics/healthz"
 ```
 
-```json Response
-{
-  "ok": true,
-  "ts": "2025-01-15T12:00:00Z"
-}
+```typescript TypeScript
+const res = await fetch("https://partner-api.bravadotrade.com/trader-analytics/healthz");
+console.log(res.status, await res.json());
+```
+
+```python Python
+import requests
+
+res = requests.get("https://partner-api.bravadotrade.com/trader-analytics/healthz", timeout=5)
+print(res.status_code, res.json())
 ```
 
 </CodeGroup>
+
+## Response
+
+```json
+{
+  "ok": true,
+  "ts": "2026-01-15T12:00:00Z"
+}
+```
+
+### Response fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `ok` | boolean | `true` when the service is healthy. |
+| `ts` | string | RFC 3339 UTC timestamp of the check. |
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 404 | — | The analytics proxy is not configured in this environment. |
+| 504 | `UPSTREAM_TIMEOUT` | The analytics service did not answer in time; retryable. |
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Data API overview" icon="book-open" href="/api/analytics/overview">
+    Every Trader Analytics endpoint in one place.
+  </Card>
+  <Card title="Authentication" icon="key" href="/authentication">
+    Sign the authenticated endpoints with HMAC.
+  </Card>
+</CardGroup>

@@ -1,74 +1,118 @@
 ---
-title: "GET /wallets/identities: Public wallet identities"
+title: "Public wallet identities"
 sidebarTitle: "/wallets/identities"
-api: "GET /v2/polymarket/wallets/identities"
-description: "Look up public usernames and avatars for up to 100 Polymarket wallets."
+description: "Public usernames and avatars for up to 100 Polymarket wallets, in normalized input order, without trading metrics. A null field means unavailable, not that the wallet has no profile."
+icon: "id-card"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. Use the [request signing examples](/authentication-examples); never expose your API secret in a browser.</Note>
+Looks up public presentation fields — username and avatar only — for a batch of Polymarket wallets, without loading trading metrics. Preserves input order after case-insensitive de-duplication, including wallets with no indexed activity. No internal user IDs or inferred owner wallets. Fixed to Polymarket, no `venue` parameter.
 
-Look up public presentation fields without loading trading metrics. This endpoint
-uses your existing Data API key, `analytics.read` permission, active organisation
-plan, rate limit and credit budget. Each successful request uses the standard
-analytics request charge of **1 credit**. Contract billing follows your existing agreement.
-
-In Console, open the Data API playground and select **Wallet identity** to preview
-one wallet using your organisation’s existing Data API key. Console validates the
-address and shows the price before you run it. Use this REST endpoint directly
-for batches.
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/v2/polymarket/wallets/identities?addresses=0x1111111111111111111111111111111111111111,0x2222222222222222222222222222222222222222
+https://partner-api.bravadotrade.com/v2/polymarket
 ```
 
-<ParamField query="addresses" type="string" required>
-  Comma-separated list of 1–100 wallet addresses. Each address is `0x` followed
-  by 40 hex characters. Matching is case-insensitive. Duplicate addresses collapse
-  in first-occurrence order. The 100-address limit includes duplicates supplied
-  in the request. Invalid addresses reject the batch before lookup.
-</ParamField>
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
+
+## Request
+
+| Method & path | Description |
+| --- | --- |
+| `GET /wallets/identities` | Public username and avatar for a batch of wallets |
+
+## Parameters
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `addresses` | string | Yes | Comma-separated **1–100** wallet addresses, each `0x` + 40 hex. Case-insensitive. Duplicates collapse in first-occurrence order and count toward the 100 bound. An invalid address rejects the whole batch before lookup. |
+
+## Request example
+
+<CodeGroup>
+
+```bash cURL
+curl -G "https://partner-api.bravadotrade.com/v2/polymarket/wallets/identities" \
+  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
+  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
+  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
+  --data-urlencode "addresses=0x1111111111111111111111111111111111111111,0x2222222222222222222222222222222222222222"
+```
+
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const url = new URL("https://partner-api.bravadotrade.com/v2/polymarket/wallets/identities");
+url.searchParams.set(
+  "addresses",
+  "0x1111111111111111111111111111111111111111,0x2222222222222222222222222222222222222222",
+);
+
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/v2/polymarket/wallets/identities",
+    params={"addresses": "0x1111111111111111111111111111111111111111,0x2222222222222222222222222222222222222222"},
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
 
 ## Response
 
-The response is a JSON array in normalized input order. Every unique valid input
-has one entry, including wallets with no indexed trading activity.
+A JSON array in normalized input order; every unique valid input has one entry. Illustrative:
 
 ```json
 [
-  {
-    "address": "0x1111111111111111111111111111111111111111",
-    "username": "public-alias",
-    "avatar": "https://example.com/avatar.png"
-  },
-  {
-    "address": "0x2222222222222222222222222222222222222222",
-    "username": null,
-    "avatar": null
-  }
+  { "address": "0x1111111111111111111111111111111111111111", "username": "public-alias", "avatar": "https://example.com/avatar.png" },
+  { "address": "0x2222222222222222222222222222222222222222", "username": null, "avatar": null }
 ]
 ```
 
-| Field | Meaning |
-| --- | --- |
-| `address` | Lowercase input wallet, including `0x`. |
-| `username` | Available public username or public profile alias; otherwise `null`. |
-| `avatar` | Available public avatar URL; otherwise `null`. |
+### Response fields
 
-The example is illustrative. A null field means unavailable, including a failed
-or timed-out upstream lookup. It does not prove that the wallet lacks a profile.
-Public identity enrichment is cached and may lag a profile change. Private names,
-internal Bravado user IDs and owner wallets are not returned here. For the full
-public profile (pseudonym, bio, X handle, badges, fetch time) and the wallet's
-signer and type with a confidence label, use
-[full wallet identities](/api/polymarket/wallet-identity).
+| Field | Type | Description |
+| --- | --- | --- |
+| `address` | string | Lowercase input wallet, including `0x`. |
+| `username` | string \| null | Public username or profile alias; otherwise `null`. |
+| `avatar` | string \| null | Public avatar URL; otherwise `null`. |
 
-For trading metrics, use [batch wallet profiles](/api/polymarket/wallets-profiles),
-which has a separate 20-address limit and omits wallets without indexed activity.
+A `null` field means unavailable — including a failed or timed-out upstream lookup — and does not prove the wallet lacks a profile. Enrichment is cached and may lag a profile change. For the full public profile (pseudonym, bio, X handle, badges) plus the wallet's signer and type, use [full wallet identities](/api/polymarket/wallet-identity). For trading metrics, use [batch wallet profiles](/api/polymarket/wallets-profiles).
 
 ## Errors
 
-Malformed or oversized batches return `400`. The existing Data API gate returns
-authentication/permission failures, `402` for an exhausted organisation credit
-budget, and `429` for rate limits before forwarding the request. A source
-connectivity failure is an error response; partial identity enrichment can still
-return `200` with nullable fields as described above.
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `unknown_param`, `invalid_param` | A query key other than `addresses`, or a malformed / oversized batch. |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 504 | `UPSTREAM_TIMEOUT` | Upstream did not answer in time; retryable. |
+
+A source connectivity failure is an error response; partial enrichment can still return `200` with `null` fields.
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Full wallet identities" icon="badge-check" href="/api/polymarket/wallet-identity">
+    Pseudonym, bio, X handle, badges, signer and wallet type.
+  </Card>
+  <Card title="Batch wallet profiles" icon="users" href="/api/polymarket/wallets-profiles">
+    Trading metrics for up to 20 wallets.
+  </Card>
+  <Card title="Wallet profile" icon="user" href="/api/polymarket/wallet">
+    One wallet's four-window metric set.
+  </Card>
+  <Card title="API credits" icon="coins" href="/api-credits">
+    How calls are metered and priced.
+  </Card>
+</CardGroup>

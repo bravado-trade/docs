@@ -1,110 +1,49 @@
 ---
-title: "GET /perps/oi/history: Open-Interest History"
-sidebarTitle: "GET /oi/history"
-api: "GET /perps/oi/history"
-description: "OHLC of Polymarket Perps open interest in contracts, plus the closing USD notional per bucket, at the interval you pick. Scope analytics.read."
+title: "Open-interest history"
+sidebarTitle: "/oi/history"
+description: "OHLC of Polymarket Perps open interest in contracts, plus the closing USD notional per bucket, at the interval you pick. Unknown USD values are null with provenance, never a fabricated zero."
+icon: "layers"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
+OHLC of open interest in **contracts** for one perps instrument, bucketed at the interval you pick, plus the closing **USD notional** of each bucket. When the venue published no USD value for a bucket, `oi_usd_close` is `null` and carries its provenance — it is never a fabricated `0`. The response is served verbatim from the perps upstream; Bravado forwards it unchanged.
 
-OHLC of open interest in **contracts** for one instrument, bucketed at the interval you pick, plus the closing **USD notional** of each bucket. When the venue published no USD value for a bucket, `oi_usd_close` is `null` and carries its provenance — it is never a fabricated `0`. Part of the [Perps Data](/products/perps-data) product; scope `analytics.read`.
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/perps/oi/history
+https://partner-api.bravadotrade.com/perps
 ```
 
-### Query Parameters
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-<ParamField query="instrument" type="string" required>
-  The instrument, by its venue-native id (for example `6`) or its canonical symbol (for example `BTC`). Matches `[A-Za-z0-9._-]{1,32}`.
-</ParamField>
+## Request
 
-<ParamField query="interval" type="string">
-  Bucket size: one of `1m`, `5m`, `15m`, `1h`, `4h`, `1d`. The interval sets the maximum window, below.
-</ParamField>
+| Method & path | Description |
+| --- | --- |
+| `GET /oi/history` | OHLC open-interest bars for one instrument |
 
-<ParamField query="venue" type="string">
-  One of `polymarket`, `binance`, `bybit`, `hyperliquid`. Omit for the default. Polymarket is the covered venue.
-</ParamField>
+## Parameters
 
-<ParamField query="from" type="string">
-  Start of the window. Accepts RFC3339, unix seconds or unix milliseconds.
-</ParamField>
+### Query
 
-<ParamField query="to" type="string">
-  End of the window. Same formats as `from`. The maximum window depends on `interval` (below); a wider range is refused with `400 range_too_large`.
-</ParamField>
-
-<ParamField query="limit" type="integer" default="1000">
-  Rows per page, `1`–`5000`.
-</ParamField>
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `instrument` | string | Yes | The instrument, by its venue-native id (e.g. `6`) or its canonical symbol (e.g. `BTC`). Matches `[A-Za-z0-9._-]{1,32}`. |
+| `interval` | string | No | Bucket size: `1m`, `5m`, `15m`, `1h`, `4h` or `1d`. Sets the maximum window (below). |
+| `venue` | string | No | One of `polymarket`, `binance`, `bybit`, `hyperliquid`. Polymarket is the covered venue. |
+| `from` | string | No | Window start. RFC3339, unix seconds or unix milliseconds. |
+| `to` | string | No | Window end, same formats. Maximum window depends on `interval`; a wider range is refused `400 range_too_large`. |
+| `limit` | integer | No | Rows per page, `1`–`5000`. Default `1000`. |
 
 <Note>
   The maximum window is set by `interval`: `1m` → 1 day, `5m` → 7 days, `15m` → 21 days, `1h` → 90 days, `4h` → 180 days, `1d` → 400 days.
 </Note>
 
-### Response
-
-Bars in `data`, one per interval, oldest first. When `has_more` is `true`, page forward by passing `next_from_s` (unix **seconds**) back as `from`.
-
-<ResponseField name="instrument" type="string">
-  The instrument the bars are for.
-</ResponseField>
-
-<ResponseField name="interval" type="string">
-  The bucket size actually used.
-</ResponseField>
-
-<ResponseField name="data" type="array">
-  <Expandable title="Bar fields">
-    <ResponseField name="ts" type="integer">
-      The bar's boundary timestamp.
-    </ResponseField>
-
-    <ResponseField name="oi_open" type="string">
-      Open interest in contracts at the start of the bar.
-    </ResponseField>
-
-    <ResponseField name="oi_high" type="string">
-      Highest open interest in the bar.
-    </ResponseField>
-
-    <ResponseField name="oi_low" type="string">
-      Lowest open interest in the bar.
-    </ResponseField>
-
-    <ResponseField name="oi_close" type="string">
-      Open interest in contracts at the close of the bar.
-    </ResponseField>
-
-    <ResponseField name="oi_usd_close" type="string | null">
-      Closing open interest expressed in USD notional. `null` when the venue published no USD value for the bar — never a fabricated `0`.
-    </ResponseField>
-
-    <ResponseField name="oi_usd_provenance" type="string">
-      Where `oi_usd_close` came from, and why it is `null` when it is.
-    </ResponseField>
-
-    <ResponseField name="ticks" type="integer">
-      How many source observations the bar aggregates.
-    </ResponseField>
-  </Expandable>
-</ResponseField>
-
-<ResponseField name="has_more" type="boolean">
-  `true` when more rows remain beyond this page.
-</ResponseField>
-
-<ResponseField name="next_from_s" type="integer">
-  Present when `has_more` is `true`. Unix **seconds** — pass it back as `from` to read the next page.
-</ResponseField>
-
-### Example
+## Request example
 
 <CodeGroup>
 
 ```bash cURL
-curl -G https://partner-api.bravadotrade.com/perps/oi/history \
+curl -G "https://partner-api.bravadotrade.com/perps/oi/history" \
   -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
   -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
   -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
@@ -114,7 +53,43 @@ curl -G https://partner-api.bravadotrade.com/perps/oi/history \
   -d to=2026-10-02T00:00:00Z
 ```
 
-```json Response (abbreviated)
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const url = new URL("https://partner-api.bravadotrade.com/perps/oi/history");
+url.searchParams.set("instrument", "BTC");
+url.searchParams.set("interval", "1h");
+url.searchParams.set("from", "2026-10-01T00:00:00Z");
+url.searchParams.set("to", "2026-10-02T00:00:00Z");
+
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/perps/oi/history",
+    params={
+        "instrument": "BTC",
+        "interval": "1h",
+        "from": "2026-10-01T00:00:00Z",
+        "to": "2026-10-02T00:00:00Z",
+    },
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+Bars in `data`, one per interval, oldest first. When `has_more` is `true`, page forward by passing `next_from_s` (unix **seconds**) back as `from`. An empty window returns an empty `data`. Contract and USD figures are exact decimal **strings**. The shape below is illustrative.
+
+```json
 {
   "instrument": "BTC",
   "interval": "1h",
@@ -145,9 +120,46 @@ curl -G https://partner-api.bravadotrade.com/perps/oi/history \
 }
 ```
 
-</CodeGroup>
+### Response fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `instrument` | string | The instrument the bars are for. |
+| `interval` | string | The bucket size actually used. |
+| `data` | array | Bars, oldest first. Fields below. |
+| `data[].ts` | integer | The bar's boundary timestamp, unix seconds. |
+| `data[].oi_open` / `oi_high` / `oi_low` / `oi_close` | string | Open-interest OHLC in contracts over the bar. |
+| `data[].oi_usd_close` | string \| null | Closing open interest in USD notional. `null` when the venue published no USD value — never a fabricated `0`. |
+| `data[].oi_usd_provenance` | string | Where `oi_usd_close` came from, and why it is `null` when it is. |
+| `data[].ticks` | integer | How many source observations the bar aggregates. |
+| `has_more` | boolean | `true` when more rows remain beyond this page. |
+| `next_from_s` | integer | Present when `has_more` is `true`. Unix **seconds** — pass it back as `from` for the next page. |
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `range_too_large` (and other upstream value rules) | The window exceeds the interval's maximum, or a value the upstream rejects (passed through verbatim). |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled. |
+| 404 | `NOT_IMPLEMENTED` | A reserved upstream feature is not built yet. An upstream `501 not_implemented` is returned here as `404` so its typed reason survives — the DigitalOcean edge rewrites any 5xx body to HTML. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 504 | `UPSTREAM_TIMEOUT` | Upstream did not answer in time; retryable. |
 
 ## Related
 
-- [Basis](/api/perps-data/basis) — mark, index and basis OHLC with the same parameters and ranges.
-- [Perps Data overview](/products/perps-data) — the product, its credential and shared conventions.
+<CardGroup cols={2}>
+  <Card title="Basis" icon="activity" href="/api/perps-data/basis">
+    Mark, index and basis OHLC with the same parameters and ranges.
+  </Card>
+  <Card title="Long/short skew" icon="scale" href="/api/perps-data/skew">
+    Account counts, contract sums and concentration.
+  </Card>
+  <Card title="Perps Data overview" icon="trending-up" href="/products/perps-data">
+    The product, its credential and shared conventions.
+  </Card>
+  <Card title="API credits" icon="coins" href="/api-credits">
+    How calls are metered and priced.
+  </Card>
+</CardGroup>

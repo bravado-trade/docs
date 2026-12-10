@@ -1,143 +1,143 @@
 ---
-title: "GET /v2/data/combos/leaderboard: Combo Traders"
+title: "Combo leaderboard"
 sidebarTitle: "/combos/leaderboard"
-api: "GET /v2/data/combos/leaderboard"
-description: "Wallets ranked by combo volume, realized PnL, trade count or win rate over a rolling window."
+description: "Wallets ranked by combo volume, realized PnL, settlement count or win rate over a rolling window, on the taker or maker side."
+icon: "trophy"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
+Wallets ranked by their combo trading over a rolling window. `sort_by=volume` (the default) ranks by taker notional; `realized_pnl`, `trade_count` and `win_rate` rank by those instead. `win_rate` only ranks wallets with at least 5 resolved trades. `role=taker` (default) ranks the traders who took liquidity; `role=maker` ranks the market makers. The board does not page.
+
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/v2/data/combos/leaderboard
+https://partner-api.bravadotrade.com/v2/data
 ```
 
-Answers are cached per window for 60 seconds. This board ranks **combo** activity only; for the venue-wide PnL board see [`GET /trader-analytics/leaderboard`](/api/analytics/leaderboard).
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-### Query Parameters
+## Request
 
-<ParamField query="window" default="all" type="string">
-  Rolling window ending now. One of `24h`, `7d`, `30d`, `all`.
-</ParamField>
+| Method & path | Description |
+| --- | --- |
+| `GET /combos/leaderboard` | Top combo traders |
 
-<ParamField query="sort_by" default="volume" type="string">
-  One of `volume`, `realized_pnl`, `trade_count`, `win_rate`. `win_rate` ranks only wallets with at least 5 resolved trades.
-</ParamField>
+## Parameters
 
-<ParamField query="role" default="taker" type="string">
-  `taker` ranks the traders who took liquidity, `maker` the market makers, `all` both.
-</ParamField>
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `window` | string | No | Rolling window ending now: `24h`, `7d`, `30d` or `all`. Default `all`. |
+| `sort_by` | string | No | Ranking column: `volume` (default), `realized_pnl`, `trade_count` or `win_rate`. `win_rate` ranks only wallets with ≥ 5 resolved trades. |
+| `role` | string | No | Side to rank: `taker` (default), `maker` or `all`. |
+| `limit` | integer | No | Rows returned, 1–100. Default 25. |
 
-<ParamField query="limit" default="25" type="integer">
-  Rows to return, 1 to 100. The board does not page.
-</ParamField>
+## Request example
 
-### Response
+<CodeGroup>
 
-<ResponseField name="window" type="string">
-  Echo of `window`.
-</ResponseField>
+```bash cURL
+curl -G "https://partner-api.bravadotrade.com/v2/data/combos/leaderboard" \
+  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
+  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
+  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
+  -d window=30d \
+  -d sort_by=realized_pnl \
+  -d limit=20
+```
 
-<ResponseField name="sort_by" type="string">
-  Echo of `sort_by`.
-</ResponseField>
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
 
-<ResponseField name="role" type="string">
-  Echo of `role`.
-</ResponseField>
+const url = new URL("https://partner-api.bravadotrade.com/v2/data/combos/leaderboard");
+url.searchParams.set("window", "30d");
+url.searchParams.set("sort_by", "realized_pnl");
+url.searchParams.set("limit", "20");
 
-<ResponseField name="traders" type="array">
-  <Expandable title="Row fields">
-    <ResponseField name="rank" type="integer">
-      1-based rank.
-    </ResponseField>
-    <ResponseField name="wallet" type="string">
-      Polygon wallet address.
-    </ResponseField>
-    <ResponseField name="volume" type="string">
-      Notional traded in the window, decimal string.
-    </ResponseField>
-    <ResponseField name="trade_count" type="integer">
-      Fills in the window.
-    </ResponseField>
-    <ResponseField name="combo_count" type="integer">
-      Distinct combos traded.
-    </ResponseField>
-    <ResponseField name="resolved_trades" type="integer">
-      Fills whose combo has resolved.
-    </ResponseField>
-    <ResponseField name="wins" type="integer">
-      Resolved fills with positive PnL.
-    </ResponseField>
-    <ResponseField name="losses" type="integer">
-      Resolved fills with negative PnL.
-    </ResponseField>
-    <ResponseField name="win_rate" type="string | null">
-      `wins / resolved_trades`, between `0` and `1`. `null` with no resolved trades.
-    </ResponseField>
-    <ResponseField name="realized_pnl" type="string">
-      Sum of realized PnL over resolved fills.
-    </ResponseField>
-  </Expandable>
-</ResponseField>
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
 
-<ResponseExample>
+```python Python
+from bravado_auth import session as http
 
-```json 200
+res = http.get(
+    "https://partner-api.bravadotrade.com/v2/data/combos/leaderboard",
+    params={"window": "30d", "sort_by": "realized_pnl", "limit": 20},
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+Money fields are exact decimal **strings**. The values below are illustrative.
+
+```json
 {
-  "window": "7d",
+  "window": "30d",
   "sort_by": "realized_pnl",
   "role": "taker",
   "traders": [
     {
       "rank": 1,
-      "wallet": "0xabc123...def456",
-      "volume": "18420.000000",
-      "trade_count": 57,
-      "combo_count": 31,
-      "resolved_trades": 40,
-      "wins": 9,
-      "losses": 31,
-      "win_rate": "0.2250",
-      "realized_pnl": "6120.500000"
-    },
-    {
-      "rank": 2,
-      "wallet": "0x9f0a...11c2",
-      "volume": "9310.250000",
-      "trade_count": 22,
-      "combo_count": 14,
-      "resolved_trades": 18,
-      "wins": 5,
-      "losses": 13,
-      "win_rate": "0.2778",
-      "realized_pnl": "2240.000000"
+      "wallet": "0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+      "volume": "128400.250000",
+      "trade_count": 312,
+      "combo_count": 141,
+      "resolved_trades": 240,
+      "wins": 150,
+      "losses": 90,
+      "win_rate": "0.6250",
+      "realized_pnl": "18420.500000"
     }
   ]
 }
 ```
 
-</ResponseExample>
+### Response fields
 
-### Errors
+| Field | Type | Description |
+| --- | --- | --- |
+| `window` | string | Echo of the applied window. |
+| `sort_by` | string | Echo of the ranking column. |
+| `role` | string | Echo of the side ranked. |
+| `traders` | array | Ranked wallets. Fields below. |
+| `traders[].rank` | integer | 1-based rank. |
+| `traders[].wallet` | string | Wallet address. |
+| `traders[].volume` | string | Taker notional over the window (decimal). |
+| `traders[].trade_count` | integer | Settlements by the wallet. |
+| `traders[].combo_count` | integer | Distinct combos traded. |
+| `traders[].resolved_trades` | integer | Trades on combos that have resolved. |
+| `traders[].wins` | integer | Resolved trades with positive realized PnL. |
+| `traders[].losses` | integer | Resolved trades with negative realized PnL. |
+| `traders[].win_rate` | string \| null | `wins / resolved_trades`, 4 dp; `null` with no resolved trades. |
+| `traders[].realized_pnl` | string | Summed realized PnL over resolved combos (decimal). |
 
-| Status | When |
-| --- | --- |
-| `400 Bad Request` | `INVALID_WINDOW`, `INVALID_SORT`, or a `role` / `limit` outside the allowed values |
-| `401 Unauthorized` | Missing or invalid HMAC credentials, or not a Data API key |
-| `429 Too Many Requests` | Rate limit exceeded, see `Retry-After` header |
+## Errors
 
-### Example
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `INVALID_WINDOW`, `INVALID_SORT` | `window` or `sort_by` is unknown; or `role` / `limit` is out of range. |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE` | Key lacks `analytics.read`. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
 
-<CodeGroup>
+## Related
 
-```bash cURL
-curl -G https://partner-api.bravadotrade.com/v2/data/combos/leaderboard \
-  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
-  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
-  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
-  -d window=7d \
-  -d sort_by=realized_pnl \
-  -d limit=2
-```
-
-</CodeGroup>
+<CardGroup cols={2}>
+  <Card title="Combo stats" icon="chart-bar" href="/api/combos-data/stats">
+    The venue-wide totals behind the board.
+  </Card>
+  <Card title="Combo trades" icon="arrow-left-right" href="/api/combos-data/trades">
+    The individual fills ranked here.
+  </Card>
+  <Card title="List combos" icon="list" href="/api/combos-data/list">
+    The combos these wallets traded.
+  </Card>
+  <Card title="API credits" icon="coins" href="/api-credits">
+    How calls are metered and priced.
+  </Card>
+</CardGroup>

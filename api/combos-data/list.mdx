@@ -1,208 +1,104 @@
 ---
-title: "GET /v2/data/combos: List Combos"
+title: "List combos"
 sidebarTitle: "/combos"
-api: "GET /v2/data/combos"
-description: "Combos with at least one settlement, newest trade first, with their legs and aggregate activity."
+description: "Combos with at least one settlement, newest trade first, with their legs mapped to underlying markets and their aggregate activity. Cursor-paginated."
+icon: "list"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
+One row per combo that has settled at least once, ordered by most recent trade. Each row carries the combo's legs (with Gamma metadata where known) and its aggregate activity — `trade_count`, `volume`, `unique_traders`, `last_price`, `avg_price` — all over the taker (settlement) rows. Filter by time window, wallet, resolution, an underlying `market` (any leg) or a minimum combo volume.
 
-One row per combo that has traded at least once, ordered by most recent trade. Each row carries the combo's legs (with Gamma metadata where known) and its activity: `trade_count`, `volume`, `unique_traders`, `last_price`, `avg_price`.
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/v2/data/combos
+https://partner-api.bravadotrade.com/v2/data
 ```
 
-### Query Parameters
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-<ParamField query="start_time" type="string">
-  Keep combos with at least one trade at or after this time. ISO-8601, or epoch seconds / milliseconds.
-</ParamField>
+## Request
 
-<ParamField query="end_time" type="string">
-  Keep combos with at least one trade before this time. Same formats as `start_time`.
-</ParamField>
+| Method & path | Description |
+| --- | --- |
+| `GET /combos` | List settled combos on Polymarket |
 
-<ParamField query="wallet" type="string">
-  Keep combos this wallet has traded.
-</ParamField>
+## Parameters
 
-<ParamField query="status" type="string">
-  Combo resolution at read time. One of `unresolved`, `win`, `loss`, `partial`.
-</ParamField>
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `start_time` | string | No | Keep combos with at least one trade at or after this time. ISO-8601, or epoch seconds / milliseconds. |
+| `end_time` | string | No | Keep combos with at least one trade at or before this time. Same formats. |
+| `wallet` | string | No | Keep combos this wallet has traded (`0x` + 40 hex). |
+| `status` | string | No | Combo resolution at read time: `unresolved`, `win`, `loss` or `partial`. |
+| `market` | string | No | Keep combos with this market as a leg. Any of: the leg's V2 condition id (bytes31 or padded), Gamma's 32-byte `conditionId`, or Gamma's numeric market id. |
+| `min_notional` | number | No | Minimum total volume of the combo. |
+| `limit` | integer | No | Page size, 1–200. Default 50. |
+| `cursor` | string | No | Opaque. Pass back the previous page's `next_cursor`. |
 
-<ParamField query="market" type="string">
-  Keep combos with this market as a leg. Any of: the leg's V2 condition id (bytes31 or padded), Gamma's 32-byte `conditionId`, or Gamma's numeric market id.
-</ParamField>
+## Request example
 
-<ParamField query="min_notional" type="number">
-  Minimum total volume of the combo.
-</ParamField>
+<CodeGroup>
 
-<ParamField query="limit" default="50" type="integer">
-  Page size, 1 to 200.
-</ParamField>
+```bash cURL
+curl -G "https://partner-api.bravadotrade.com/v2/data/combos" \
+  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
+  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
+  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
+  -d status=unresolved \
+  -d min_notional=1000 \
+  -d limit=2
+```
 
-<ParamField query="cursor" type="string">
-  Opaque. Pass back the previous page's `next_cursor`.
-</ParamField>
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
 
-### Response
+const url = new URL("https://partner-api.bravadotrade.com/v2/data/combos");
+url.searchParams.set("status", "unresolved");
+url.searchParams.set("min_notional", "1000");
+url.searchParams.set("limit", "2");
 
-<ResponseField name="combos" type="array">
-  <Expandable title="Combo fields">
-    <ResponseField name="combo_id" type="string">
-      The combo's condition id (bytes31). Bravado's key for the combo.
-    </ResponseField>
-    <ResponseField name="combo_condition_id" type="string">
-      Same id in the venue's 32-byte wire form.
-    </ResponseField>
-    <ResponseField name="yes_position_id" type="string">
-      PositionManager token id of the YES side, uint256 as a decimal string.
-    </ResponseField>
-    <ResponseField name="no_position_id" type="string">
-      PositionManager token id of the NO side.
-    </ResponseField>
-    <ResponseField name="venue" type="string">
-      Always `polymarket`.
-    </ResponseField>
-    <ResponseField name="leg_count" type="integer">
-      Number of legs.
-    </ResponseField>
-    <ResponseField name="legs" type="array">
-      <Expandable title="Leg fields">
-        <ResponseField name="leg_index" type="integer">
-          0-based position of the leg in the combo.
-        </ResponseField>
-        <ResponseField name="position_id" type="string">
-          The venue's raw leg position id (uint256 as a decimal string).
-        </ResponseField>
-        <ResponseField name="condition_id" type="string">
-          The leg market's V2 condition id, padded to 32 bytes.
-        </ResponseField>
-        <ResponseField name="gamma_condition_id" type="string | null">
-          Gamma's 32-byte `conditionId` for the leg market, the join key to Gamma and the CLOB. `null` until looked up.
-        </ResponseField>
-        <ResponseField name="outcome_index" type="integer">
-          Index of the outcome the leg is on.
-        </ResponseField>
-        <ResponseField name="outcome" type="string | null">
-          Outcome label from Gamma, for example `Yes`.
-        </ResponseField>
-        <ResponseField name="question" type="string | null">
-          Market question from Gamma.
-        </ResponseField>
-        <ResponseField name="slug" type="string | null">
-          Market slug from Gamma.
-        </ResponseField>
-        <ResponseField name="market_id" type="string | null">
-          Gamma's numeric market id.
-        </ResponseField>
-        <ResponseField name="event_slug" type="string | null">
-          Slug of the event the market belongs to.
-        </ResponseField>
-        <ResponseField name="event_title" type="string | null">
-          Title of the event the market belongs to.
-        </ResponseField>
-        <ResponseField name="payout_fraction" type="string | null">
-          The leg's payout to the combo's outcome once its market resolved, `1` for a win, `0` for a loss, a fraction for a split. `null` while unresolved.
-        </ResponseField>
-      </Expandable>
-    </ResponseField>
-    <ResponseField name="resolution" type="string">
-      `unresolved`, `win`, `loss` or `partial`.
-    </ResponseField>
-    <ResponseField name="yes_settlement" type="string | null">
-      Payout per YES share once resolved (`1` on a win), `null` before.
-    </ResponseField>
-    <ResponseField name="resolved_at" type="string | null">
-      ISO-8601 time the resolution was recorded.
-    </ResponseField>
-    <ResponseField name="legs_resolved" type="integer">
-      How many legs have resolved so far.
-    </ResponseField>
-    <ResponseField name="prepared_at" type="string | null">
-      ISO-8601 time the combo was created on-chain, when seen by the indexer.
-    </ResponseField>
-    <ResponseField name="first_trade_at" type="string | null">
-      ISO-8601 time of the first settlement.
-    </ResponseField>
-    <ResponseField name="last_trade_at" type="string | null">
-      ISO-8601 time of the most recent settlement.
-    </ResponseField>
-    <ResponseField name="trade_count" type="integer">
-      Settlements (taker fills).
-    </ResponseField>
-    <ResponseField name="volume" type="string">
-      Total taker notional, decimal string.
-    </ResponseField>
-    <ResponseField name="unique_traders" type="integer">
-      Distinct taker wallets.
-    </ResponseField>
-    <ResponseField name="last_price" type="string | null">
-      Price of the most recent settlement.
-    </ResponseField>
-    <ResponseField name="avg_price" type="string | null">
-      Notional-weighted average price.
-    </ResponseField>
-  </Expandable>
-</ResponseField>
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
 
-<ResponseField name="next_cursor" type="string | null">
-  Pass back as `cursor` for the next page. `null` on the last page.
-</ResponseField>
+```python Python
+from bravado_auth import session as http
 
-<ResponseExample>
+res = http.get(
+    "https://partner-api.bravadotrade.com/v2/data/combos",
+    params={"status": "unresolved", "min_notional": 1000, "limit": 2},
+)
+res.raise_for_status()
+print(res.json())
+```
 
-```json 200
+</CodeGroup>
+
+## Response
+
+Money and shares are exact decimal **strings**. The values below are illustrative.
+
+```json
 {
   "combos": [
     {
-      "combo_id": "0x03a1...9f",
-      "combo_condition_id": "0x03a1...9f00",
-      "yes_position_id": "1234...00",
-      "no_position_id": "1234...01",
+      "combo_id": "0x03a1c9f0a2b4d6e8fa0c2e4a6c8e0a2c4e6a8c0e2a4c6e8a0c2e4a6c8e9f",
+      "combo_condition_id": "0x03a1c9f0a2b4d6e8fa0c2e4a6c8e0a2c4e6a8c0e2a4c6e8a0c2e4a6c8e9f00",
+      "yes_position_id": "12340000000000000000000000000000000000000000000000000000000000",
+      "no_position_id": "12340000000000000000000000000000000000000000000000000000000001",
       "venue": "polymarket",
       "leg_count": 3,
       "legs": [
         {
           "leg_index": 0,
-          "position_id": "56780000...",
-          "condition_id": "0x01b2...00",
-          "gamma_condition_id": "0x9c3d...",
+          "position_id": "56780000000000000000000000000000000000000000000000000000000000",
+          "condition_id": "0x01b2000000000000000000000000000000000000000000000000000000000000",
+          "gamma_condition_id": "0x9c3d000000000000000000000000000000000000000000000000000000000000",
           "outcome_index": 0,
           "outcome": "Yes",
           "question": "Will the Lakers win on Sunday?",
           "slug": "lakers-win-sunday",
           "market_id": "4058840",
-          "event_slug": "nba-sunday",
-          "event_title": "NBA Sunday",
-          "payout_fraction": null
-        },
-        {
-          "leg_index": 1,
-          "position_id": "56781111...",
-          "condition_id": "0x02c4...00",
-          "gamma_condition_id": "0x7a11...",
-          "outcome_index": 0,
-          "outcome": "Yes",
-          "question": "Will the Celtics win on Sunday?",
-          "slug": "celtics-win-sunday",
-          "market_id": "4058841",
-          "event_slug": "nba-sunday",
-          "event_title": "NBA Sunday",
-          "payout_fraction": null
-        },
-        {
-          "leg_index": 2,
-          "position_id": "56782222...",
-          "condition_id": "0x03d6...00",
-          "gamma_condition_id": "0x5e90...",
-          "outcome_index": 0,
-          "outcome": "No",
-          "question": "Will the Knicks win on Sunday?",
-          "slug": "knicks-win-sunday",
-          "market_id": "4058842",
           "event_slug": "nba-sunday",
           "event_title": "NBA Sunday",
           "payout_fraction": null
@@ -226,35 +122,64 @@ GET https://partner-api.bravadotrade.com/v2/data/combos
 }
 ```
 
-</ResponseExample>
+### Response fields
 
-### Errors
+| Field | Type | Description |
+| --- | --- | --- |
+| `combos` | array | The page of combos. Fields below. |
+| `next_cursor` | string \| null | Pass back as `cursor` for the next page. `null` on the last page. |
+| `combos[].combo_id` | string | The combo's condition id (bytes31) — Bravado's key for the combo. |
+| `combos[].combo_condition_id` | string | The same id in the venue's 32-byte wire form. |
+| `combos[].yes_position_id` / `.no_position_id` | string | PositionManager token ids of the YES / NO side (uint256 decimal). |
+| `combos[].venue` | string | Always `polymarket`. |
+| `combos[].leg_count` | integer | Number of legs. |
+| `combos[].legs` | array | The combo's legs. Fields below. |
+| `combos[].resolution` | string | `unresolved`, `win`, `loss` or `partial`. |
+| `combos[].yes_settlement` | string \| null | Payout per YES share once resolved; `null` before. |
+| `combos[].resolved_at` | string \| null | ISO-8601 time the resolution was recorded. |
+| `combos[].legs_resolved` | integer | How many legs have resolved so far. |
+| `combos[].prepared_at` | string \| null | ISO-8601 time the combo was created on-chain, as seen by the indexer. |
+| `combos[].first_trade_at` / `.last_trade_at` | string \| null | ISO-8601 time of the first / most recent settlement. |
+| `combos[].trade_count` | integer | Settlements (taker fills). |
+| `combos[].volume` | string | Total taker notional (decimal). |
+| `combos[].unique_traders` | integer | Distinct taker wallets. |
+| `combos[].last_price` | string \| null | Price of the most recent settlement. |
+| `combos[].avg_price` | string \| null | Notional-weighted average price. |
+| `legs[].leg_index` | integer | 0-based position of the leg in the combo. |
+| `legs[].position_id` | string | The venue's raw leg position id (uint256 decimal). |
+| `legs[].condition_id` | string | The leg market's V2 condition id, padded to 32 bytes. |
+| `legs[].gamma_condition_id` | string \| null | Gamma's 32-byte `conditionId` for the leg market; `null` until looked up. |
+| `legs[].outcome_index` | integer | Index of the outcome the leg is on. |
+| `legs[].outcome` | string \| null | Outcome label from Gamma, e.g. `Yes`. |
+| `legs[].question` | string \| null | Market question from Gamma. |
+| `legs[].slug` | string \| null | Market slug from Gamma. |
+| `legs[].market_id` | string \| null | Gamma's numeric market id. |
+| `legs[].event_slug` / `.event_title` | string \| null | Slug / title of the event the market belongs to. |
+| `legs[].payout_fraction` | string \| null | The leg's payout to the combo's outcome once its market resolved (`1` win, `0` loss, a fraction for a split); `null` while unresolved. |
 
-| Status | When |
-| --- | --- |
-| `400 Bad Request` | `INVALID_TIME`, `INVALID_CURSOR`, `INVALID_MARKET`, or a `status` / `limit` outside the allowed values |
-| `401 Unauthorized` | Missing or invalid HMAC credentials, or not a Data API key |
-| `429 Too Many Requests` | Rate limit exceeded, see `Retry-After` header |
+## Errors
 
-See the [Combos Data overview](/api/combos-data/overview#errors) for the full list.
-
-### Example
-
-<CodeGroup>
-
-```bash cURL
-curl -G https://partner-api.bravadotrade.com/v2/data/combos \
-  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
-  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
-  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
-  -d status=unresolved \
-  -d min_notional=1000 \
-  -d limit=2
-```
-
-</CodeGroup>
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `INVALID_TIME`, `INVALID_WINDOW`, `INVALID_MARKET`, `INVALID_CURSOR` | A parameter is malformed; or `status` / `limit` is out of range (TypeBox refusal, body `{error, message}`, no `code`). |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE` | Key lacks `analytics.read`. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
 
 ## Related
 
-- [`GET /v2/data/combos/{combo_id}`](/api/combos-data/combo) for one combo in full.
-- [`GET /v2/data/combos/trades`](/api/combos-data/trades) for the individual fills.
+<CardGroup cols={2}>
+  <Card title="Combo detail" icon="box" href="/api/combos-data/combo">
+    One combo in full, with its markets and recent settlements.
+  </Card>
+  <Card title="Combo trades" icon="arrow-left-right" href="/api/combos-data/trades">
+    The individual fills behind each combo's activity.
+  </Card>
+  <Card title="Combo stats" icon="chart-bar" href="/api/combos-data/stats">
+    Venue-wide aggregates over a window.
+  </Card>
+  <Card title="Overview" icon="layers" href="/api/combos-data/overview">
+    Identifiers, the counting rule and numeric conventions.
+  </Card>
+</CardGroup>

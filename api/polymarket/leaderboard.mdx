@@ -1,129 +1,187 @@
 ---
-title: "GET /leaderboard: Wallet Leaderboard"
+title: "Wallet leaderboard"
 sidebarTitle: "/leaderboard"
-api: "GET /v2/polymarket/leaderboard"
-description: "Polymarket wallets ranked for a rolling window, with min/max range filters on PnL, ROI, profit factor, win rate, trade size, wallet age and prices, trading-style filters and eleven sort keys. Cursor-paginated; unknown parameters are refused."
+description: "Polymarket wallets ranked for a rolling window, with min/max range filters on PnL, ROI, profit factor, win rate, trade size, wallet age and prices, trading-style filters and cursor pagination. Unknown parameters are refused."
+icon: "ranking-star"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
-
-Ranks Polymarket wallets for the requested window by the chosen metric. You can narrow the set with trading-style include/exclude filters and with inclusive `min_` / `max_` range filters. Fixed to Polymarket (no `venue` parameter). Exchange scope: CTF Exchange V1 and V2. ExchangeV3 (combo) fills are not counted yet. See [response conventions](/api/polymarket/overview) for the number, timestamp and null rules.
-
-Parameter and field names follow Predexon's leaderboard, so you can switch base URLs.
-
-```text
-GET https://partner-api.bravadotrade.com/v2/polymarket/leaderboard?window=30d&sort_by=realized_pnl&min_trades=20&min_win_rate=0.6
-```
+Ranks Polymarket wallets for a window by the chosen metric, narrowed by trading-style include/exclude filters and inclusive `min_` / `max_` range filters. Fixed to Polymarket — there is no `venue` parameter. Parameter and field names follow Predexon's leaderboard, so an existing integration can switch base URLs.
 
 <Warning>
-**Every parameter is checked.** A query parameter this endpoint does not list below is refused with `400 unknown_param`, never ignored. A range filter on a metric that is unknown for a wallet **excludes** that wallet. For example, `min_profit_factor` drops wallets with no losing positions, because their profit factor is undefined.
+  A range filter on a metric that is **unknown** for a wallet **excludes** that wallet — never treats it as zero. For example `min_profit_factor` drops wallets with no losing positions, because their profit factor is undefined.
 </Warning>
 
-### Query parameters
+## Base & authentication
 
-<ParamField query="window" type="string" default="all_time">
-  Window: `1d`, `7d`, `30d` or `all_time`. `1d` is a rolling 24 hours (hourly buckets). `7d` and `30d` are exactly 7 and 30 UTC calendar days ending today (today so far plus the 6 or 29 days before), the same days as the `seven_day` and `thirty_day` windows of the [wallet profile](/api/polymarket/wallet), so a board row and the profile agree. The profile's `one_day` is the current UTC day so far and is not the board's rolling `1d`.
-</ParamField>
+```text
+https://partner-api.bravadotrade.com/v2/polymarket
+```
 
-<ParamField query="sort_by" type="string" default="total_pnl">
-  Rank metric: `total_pnl`, `realized_pnl`, `roi`, `win_rate`, `volume`, `trades`, `wins`, `losses`, `profit_factor`, `avg_trade_usd` or `wallet_age_days`. `win_rate`, `wins` and `losses` need `window=all_time`. Wallets whose metric is unknown sort last in both directions. `wallet_age_days` with `order=desc` lists the oldest wallets first.
-</ParamField>
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-<ParamField query="order" type="string" default="desc">
-  Sort direction: `asc` or `desc`.
-</ParamField>
+## Request
 
-<ParamField query="style" type="string">
-  Include only wallets with this trading style: `WHALE`, `MARKET_MAKER`, `ACTIVE_TRADER`, `BUY_AND_HOLD`, `DEGEN`, `HIGH_CONVICTION`, `CONTRARIAN` or `VALUE_HUNTER`. Case-insensitive.
-</ParamField>
-
-<ParamField query="exclude_style" type="string">
-  Exclude wallets with this trading style. Same values as `style`.
-</ParamField>
-
-<ParamField query="min_volume · max_volume" type="string">
-  Volume in USD over the window. Non-negative, at most 6 decimals.
-</ParamField>
-
-<ParamField query="min_trades · max_trades" type="integer">
-  Trade count over the window. Non-negative whole number.
-</ParamField>
-
-<ParamField query="min_realized_pnl · max_realized_pnl · min_total_pnl · max_total_pnl" type="string">
-  Realized PnL, or total PnL (realized + unrealized), in USD. Can be negative. At most 6 decimals. A wallet whose total PnL is unknown (open positions not yet valued) is excluded by a `total_pnl` range.
-</ParamField>
-
-<ParamField query="min_roi · max_roi" type="string">
-  Return on cost as a decimal (`0.5` = 50%). Can be negative. At most 6 decimals. Wallets with no buy cost are excluded.
-</ParamField>
-
-<ParamField query="min_profit_factor · max_profit_factor" type="string">
-  Gross profit / gross loss. Non-negative, at most 6 decimals. Wallets with no gross loss are excluded.
-</ParamField>
-
-<ParamField query="min_win_rate · max_win_rate" type="string">
-  Win rate, `0`–`1`. `window=all_time` only. Compared with the served `win_rate`, which is truncated to 6 decimals: a wallet shown as `0.666666` is kept by `min_win_rate=0.666666` and dropped by `0.666667`. Wallets with no closed positions are excluded.
-</ParamField>
-
-<ParamField query="min_avg_trade_usd · max_avg_trade_usd" type="string">
-  Average trade size in USD, defined as volume / trades. Non-negative, at most 6 decimals. Wallets with no trades are excluded.
-</ParamField>
-
-<ParamField query="min_avg_buy_price · max_avg_buy_price · min_avg_sell_price · max_avg_sell_price" type="string">
-  Average buy or sell price, `0`–`1`. Non-negative, at most 6 decimals. Wallets with no buys (or no sells) are excluded.
-</ParamField>
-
-<ParamField query="min_entry_edge · max_entry_edge" type="string">
-  Entry edge (average sell price − average buy price). Can be negative. At most 6 decimals.
-</ParamField>
-
-<ParamField query="min_wallet_age_days · max_wallet_age_days" type="integer">
-  Whole days since the wallet's first on-chain activity. Wallets with no recorded first activity are excluded.
-</ParamField>
-
-<ParamField query="limit" type="integer" default="50">
-  Rows per page, 1–100.
-</ParamField>
-
-<ParamField query="pagination_key" type="string">
-  Opaque cursor from the previous page's `pagination.pagination_key`.
-</ParamField>
-
-Range bounds are inclusive and compared exactly: ratios are compared on the same 6-decimal value the response prints, and averages and win rates are compared by integer cross-multiplication, never in floating point. A `min_` above its `max_` is a `400`.
-
-### Response
-
-<ResponseField name="entries" type="array" required>
-  The ranked wallets. The entry fields are in the table below.
-</ResponseField>
-
-<ResponseField name="pagination" type="object" required>
-  `limit`, `count`, `has_more` (boolean), `pagination_key` (string or `null`).
-</ResponseField>
-
-<ResponseField name="computed_at" type="integer" required>
-  Unix seconds the snapshot was computed.
-</ResponseField>
-
-| Entry field | Meaning |
+| Method & path | Description |
 | --- | --- |
-| `user` | Wallet address. |
-| `rank` | 1-based rank within the ordering. |
-| `entry_edge` | Decimal; `null` when unknown. |
-| `first_trade_at` | Unix seconds; `null` when unknown. |
-| `metrics` | The window metrics: `realized_pnl`, `total_pnl`, `volume` (USD); `roi`, `win_rate` (`0`–`1`, truncated to 6 decimals); `trades`, `wins`, `losses`, `positions_closed` (counts); `profit_factor`, `avg_buy_price`, `avg_sell_price`; `fees_paid`, `fees_paid_source`, `fees_paid_exchange_scope`, `fees_refunded`. Each is a number, a label or `null`. |
-| `trading_styles` | `is_whale`, `is_market_maker`, `is_active_trader`, `is_buy_and_hold`, `is_degen`, `is_high_conviction`, `is_contrarian`, `is_value_hunter` (booleans) and `primary_style` (string or `null`). |
+| `GET /leaderboard` | Ranked Polymarket wallets for a window |
 
-On the leaderboard, `fees_paid` is the fee line of the window you asked for: on `7d`, `30d`, `90d` and `365d` it is the wallet's fees over exactly those UTC calendar days (`fees_paid_source: "pm_wallet_fees_daily"`, the same amount the ranking deducted, equal to the profile's `seven_day.fees_paid` / `thirty_day.fees_paid`); on `all_time` it is the all-time bill (`fees_paid_source: "pm_wallet_fees"`). It is `null` on `1d` (no fee source below a day) and on any window for a wallet that paid V1 fees. It follows the same rules as the profile: CLOB V2 fees only (`fees_paid_exchange_scope: "ctf_v2"`), and `null` with `fees_paid_source: "v1_fee_unvalued"` for a wallet that also paid V1 fees, so a board row and the profile agree. `fees_refunded` is always `null`.
+## Parameters
+
+All query parameters. The edge validates well-formedness and bounded length; the upstream compat layer owns the value rules (which sort keys exist, `asc`/`desc`, the page cap, `min_` ≤ `max_`) and answers its own typed `400`.
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `window` | string | No | `1d`, `7d`, `30d` or `all_time`. Default `all_time`. `7d` and `30d` are the same UTC calendar days as the [wallet profile](/api/polymarket/wallet)'s `seven_day` / `thirty_day`, so a board row and the profile agree; the profile's `one_day` is the current UTC day, not the board's rolling `1d`. |
+| `sort_by` | string | No | Rank metric: `total_pnl` (default), `realized_pnl`, `roi`, `win_rate`, `volume`, `trades`, `wins`, `losses`, `profit_factor`, `avg_trade_usd` or `wallet_age_days`. `win_rate`, `wins` and `losses` need `window=all_time`. Wallets whose metric is unknown sort last. |
+| `order` | string | No | `asc` or `desc` (default). |
+| `style` | string | No | Include only wallets with this trading style: `WHALE`, `MARKET_MAKER`, `ACTIVE_TRADER`, `BUY_AND_HOLD`, `DEGEN`, `HIGH_CONVICTION`, `CONTRARIAN` or `VALUE_HUNTER`. Case-insensitive. |
+| `exclude_style` | string | No | Exclude wallets with this trading style. Same values as `style`. |
+| `min_volume` · `max_volume` | string | No | Volume in USD over the window. Non-negative, at most 6 decimals. |
+| `min_trades` · `max_trades` | integer | No | Trade count over the window. Non-negative whole number. |
+| `min_realized_pnl` · `max_realized_pnl` | string | No | Realized PnL in USD. May be negative; at most 6 decimals. |
+| `min_total_pnl` · `max_total_pnl` | string | No | Total PnL (realized + open MTM) in USD. May be negative. A wallet whose total PnL is unknown is excluded. |
+| `min_roi` · `max_roi` | string | No | Return on cost, decimal (`0.5` = 50%). May be negative. Wallets with no buy cost are excluded. |
+| `min_profit_factor` · `max_profit_factor` | string | No | Gross profit / gross loss. Non-negative. Wallets with no gross loss are excluded. |
+| `min_win_rate` · `max_win_rate` | string | No | Win rate, `0`–`1`. `window=all_time` only. Wallets with no closed positions are excluded. |
+| `min_avg_trade_usd` · `max_avg_trade_usd` | string | No | Average trade size in USD (volume / trades). Non-negative. |
+| `min_avg_buy_price` · `max_avg_buy_price` | string | No | Average buy price, `0`–`1`. Wallets with no buys are excluded. |
+| `min_avg_sell_price` · `max_avg_sell_price` | string | No | Average sell price, `0`–`1`. Wallets with no sells are excluded. |
+| `min_entry_edge` · `max_entry_edge` | string | No | Entry edge (avg sell price − avg buy price). May be negative. |
+| `min_wallet_age_days` · `max_wallet_age_days` | integer | No | Whole days since the wallet's first activity. Wallets with no recorded first activity are excluded. |
+| `limit` | integer | No | Rows per page. Minimum 1; the upstream caps at 100. |
+| `pagination_key` | string | No | Opaque cursor from the previous page's `pagination.pagination_key`. |
+
+## Request example
+
+<CodeGroup>
+
+```bash cURL
+curl -G "https://partner-api.bravadotrade.com/v2/polymarket/leaderboard" \
+  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
+  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
+  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
+  -d window=30d \
+  -d sort_by=realized_pnl \
+  -d min_trades=20 \
+  -d limit=20
+```
+
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const url = new URL("https://partner-api.bravadotrade.com/v2/polymarket/leaderboard");
+url.searchParams.set("window", "30d");
+url.searchParams.set("sort_by", "realized_pnl");
+url.searchParams.set("min_trades", "20");
+url.searchParams.set("limit", "20");
+
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/v2/polymarket/leaderboard",
+    params={"window": "30d", "sort_by": "realized_pnl", "min_trades": 20, "limit": 20},
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+Illustrative. The compat layer emits the body verbatim: plain-USD numbers, `0`–`1` ratios, unix-second timestamps.
+
+```json
+{
+  "entries": [
+    {
+      "rank": 1,
+      "user": "0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+      "entry_edge": 0.042,
+      "first_trade_at": 1714500000,
+      "metrics": {
+        "realized_pnl": 42580.12,
+        "total_pnl": 44120.5,
+        "volume": 1250000.0,
+        "roi": 0.41,
+        "win_rate": 0.612345,
+        "trades": 218,
+        "wins": 133,
+        "losses": 85,
+        "positions_closed": 218,
+        "profit_factor": 2.9,
+        "avg_buy_price": 0.44,
+        "avg_sell_price": 0.49,
+        "fees_paid": 318.44,
+        "fees_paid_source": "pm_wallet_fees_daily",
+        "fees_paid_exchange_scope": "ctf_v2",
+        "fees_refunded": null
+      },
+      "trading_styles": {
+        "is_whale": true,
+        "is_market_maker": false,
+        "is_active_trader": true,
+        "is_buy_and_hold": false,
+        "is_degen": false,
+        "is_high_conviction": false,
+        "is_contrarian": false,
+        "is_value_hunter": true,
+        "primary_style": "WHALE"
+      }
+    }
+  ],
+  "pagination": { "limit": 20, "count": 20, "has_more": true, "pagination_key": "eyJ…" },
+  "computed_at": 1794500000
+}
+```
+
+### Response fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `entries` | array | The ranked wallets. Row fields below. |
+| `pagination` | object | `limit`, `count`, `has_more` (boolean), `pagination_key` (string or `null`). |
+| `computed_at` | integer | Unix seconds the snapshot was computed. |
+| `entries[].rank` | integer | 1-based rank within the ordering. |
+| `entries[].user` | string | Wallet address. |
+| `entries[].entry_edge` | number \| null | Average sell price − average buy price; `null` when unknown. |
+| `entries[].first_trade_at` | integer \| null | Unix seconds; `null` when unknown. |
+| `entries[].metrics` | object | The window metrics: `realized_pnl`, `total_pnl`, `volume` (USD); `roi`, `win_rate` (`0`–`1`, truncated to 6 decimals); `trades`, `wins`, `losses`, `positions_closed`; `profit_factor`, `avg_buy_price`, `avg_sell_price`; `fees_paid`, `fees_paid_source`, `fees_paid_exchange_scope`, `fees_refunded`. Each is a number, a label or `null`. |
+| `entries[].trading_styles` | object | `is_whale`, `is_market_maker`, `is_active_trader`, `is_buy_and_hold`, `is_degen`, `is_high_conviction`, `is_contrarian`, `is_value_hunter` (booleans) and `primary_style` (string or `null`). |
+
+On the board, `fees_paid` is the fee line of the requested window: on `7d`/`30d` it is the wallet's fees over exactly those UTC calendar days (`fees_paid_source: "pm_wallet_fees_daily"`, equal to the profile's `seven_day.fees_paid` / `thirty_day.fees_paid`); on `all_time` it is the all-time bill (`pm_wallet_fees`). It is `null` on `1d` (no fee source below a day) and `null` with `fees_paid_source: "v1_fee_unvalued"` for a wallet that also paid V1 fees. CLOB V2 fees only (`fees_paid_exchange_scope: "ctf_v2"`). `fees_refunded` is always `null`.
 
 ## Errors
 
 | Status | Code | Meaning |
 | --- | --- | --- |
-| `400` | `unknown_param` | A query parameter this endpoint does not accept. |
-| `400` | `invalid_param` | A value with the wrong shape: a range value that is not a decimal with at most 6 places, a non-integer `limit` or `min_trades`, a `limit` of `0`, or a repeated parameter. |
-| `400` | `BAD_REQUEST` | Refused by the analytics service: an unknown `window`, `sort_by`, `order` or style; a negative value where only non-negative is allowed; a `min_` above its `max_`; `win_rate`, `wins` or `losses` outside `all_time`; a `limit` above 100; or an invalid `pagination_key`. |
-| `401` / `403` / `402` / `429` | | Signature, scope, credit allowance, rate limit. |
-| `503` | `UNAVAILABLE` | The analytics source is unavailable. Retry. |
+| 400 | `unknown_param`, `invalid_param` | A query key the route does not declare, a repeated key, or a malformed value. |
+| 400 | `BAD_REQUEST` | Upstream value rule: an unknown `window`/`sort_by`/`order`/style, a `min_` above its `max_`, `win_rate`/`wins`/`losses` outside `all_time`, a `limit` above 100, or an invalid `pagination_key`. |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 504 | `UPSTREAM_TIMEOUT` | Upstream did not answer in time; retryable. |
 
-Two layers answer a `400`, and their envelopes differ. The API edge sends `{"error": "<message>", "code": "unknown_param" | "invalid_param", "param": "<name>"}`. The analytics service sends `{"error": "BAD_REQUEST" | "NOT_FOUND" | "UNAVAILABLE", "message": "<message>"}`. Read the typed code from `code` when it is present, otherwise from `error`.
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Wallet profile" icon="user" href="/api/polymarket/wallet">
+    Full four-window detail for any wallet on the board.
+  </Card>
+  <Card title="Batch wallet profiles" icon="users" href="/api/polymarket/wallets-profiles">
+    The same metric set for a batch of addresses.
+  </Card>
+  <Card title="Smart-activity markets" icon="brain" href="/api/polymarket/smart-activity">
+    Per-market aggregates over the smart-money cohort.
+  </Card>
+  <Card title="API credits" icon="coins" href="/api-credits">
+    How calls are metered and priced.
+  </Card>
+</CardGroup>

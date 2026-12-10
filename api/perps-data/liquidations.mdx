@@ -1,110 +1,45 @@
 ---
-title: "GET /perps/liquidations: Liquidation History"
-sidebarTitle: "GET /liquidations"
-api: "GET /perps/liquidations"
-description: "Detected Polymarket Perps liquidations, oldest first, each carrying its evidence class. Indeterminate fields are null, never a fabricated zero. Scope analytics.read."
+title: "Liquidation history"
+sidebarTitle: "/liquidations"
+description: "Detected Polymarket Perps liquidations, oldest first, each carrying its evidence class. Indeterminate fields are null, never a fabricated zero."
+icon: "triangle-alert"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
+Detected liquidations, **oldest first**. Every row carries its `evidence` class — `confirmed`, `inferred` or `unknown` — so you can tell a liquidation observed directly from one reconstructed from account state. Fields that cannot be determined are `null`, never `0` or `false`. Detection covers the **gated account-snapshot universe only**. The response is served verbatim from the perps upstream; Bravado forwards it unchanged.
 
-Detected liquidations, **oldest first**. Every row carries its `evidence` class — `confirmed`, `inferred` or `unknown` — so you can tell a liquidation observed directly from one reconstructed from account state. Fields that cannot be determined are `null`, never `0` or `false`. Detection covers the **gated account-snapshot universe only**. Part of the [Perps Data](/products/perps-data) product; scope `analytics.read`.
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/perps/liquidations
+https://partner-api.bravadotrade.com/perps
 ```
 
-### Query Parameters
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-<ParamField query="from" type="string" required>
-  Start of the window. Accepts RFC3339, unix seconds or unix milliseconds.
-</ParamField>
+## Request
 
-<ParamField query="to" type="string" required>
-  End of the window. Same formats as `from`. The window may span at most **31 days**; a wider range is refused with `400 range_too_large`.
-</ParamField>
+| Method & path | Description |
+| --- | --- |
+| `GET /liquidations` | Detected liquidations over a window |
 
-<ParamField query="instrument" type="string">
-  Only liquidations on this instrument, by its venue-native id. Matches `[A-Za-z0-9._-]{1,32}`. Omit for all instruments.
-</ParamField>
+## Parameters
 
-<ParamField query="address" type="string">
-  Only liquidations for this account. A 40-hex address, with or without the `0x` prefix.
-</ParamField>
+### Query
 
-<ParamField query="evidence" type="string">
-  A comma-separated subset of `confirmed`, `inferred`, `unknown`. Defaults to all three. `unknown` is never hidden, so a subset that omits it still returns `unknown` rows. An unrecognised value is refused with `400 invalid_evidence`.
-</ParamField>
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `from` | string | No | Window start. RFC3339, unix seconds or unix milliseconds. |
+| `to` | string | No | Window end, same formats. The window may span at most **31 days**; a wider range is refused `400 range_too_large`. |
+| `instrument` | string | No | Only liquidations on this instrument, by its venue-native id. Matches `[A-Za-z0-9._-]{1,32}`. |
+| `address` | string | No | Only liquidations for this account. A 40-hex address, with or without the `0x` prefix. |
+| `evidence` | string | No | A comma-separated subset of `confirmed`, `inferred`, `unknown`. Default: all three. `unknown` is never hidden, so a subset that omits it still returns `unknown` rows. An unrecognised value is refused `400 invalid_evidence`. |
+| `limit` | integer | No | Rows per page, `1`–`1000`. Default `200`. |
 
-<ParamField query="limit" type="integer" default="200">
-  Rows per page, `1`–`1000`.
-</ParamField>
-
-### Response
-
-Liquidations in `data`, oldest first, each with its evidence class. When `has_more` is `true`, page forward by passing `next_from_ms` back as `from`.
-
-<ResponseField name="data" type="array">
-  <Expandable title="Liquidation fields">
-    <ResponseField name="liq_id" type="string">
-      Stable id for the detected liquidation.
-    </ResponseField>
-
-    <ResponseField name="detected_ts_ms" type="integer">
-      When the liquidation was detected, in unix milliseconds (`detected_ts` in seconds).
-    </ResponseField>
-
-    <ResponseField name="instrument" type="string">
-      The instrument liquidated, by its venue-native id.
-    </ResponseField>
-
-    <ResponseField name="venue" type="string">
-      The venue.
-    </ResponseField>
-
-    <ResponseField name="address" type="string">
-      The liquidated account.
-    </ResponseField>
-
-    <ResponseField name="evidence" type="string">
-      How the liquidation was established: `confirmed` (observed directly), `inferred` (reconstructed from account state), or `unknown`.
-    </ResponseField>
-
-    <ResponseField name="position_side" type="string | null">
-      The side liquidated, or `null` when it cannot be determined — never a guessed value.
-    </ResponseField>
-
-    <ResponseField name="closed_size" type="string | null">
-      Size closed by the liquidation, or `null` when indeterminate — never `0`. Related sizing fields (`fill_size`, `size_before`, `size_after`) follow the same null-not-zero rule, as do the price and equity fields (`entry_price`, `fill_price`, `mark_before`, `mark_extreme`, `equity_before_usd`, `equity_after_usd`, `equity_drop_usd`, `liq_price_est`, `notional_usd`) and the fee fields (`liq_fee_bps`, `expected_liq_fee_usd`, `fill_fee_usd`).
-    </ResponseField>
-
-    <ResponseField name="adl" type="boolean | null">
-      Whether the liquidation was an auto-deleverage, or `null` when indeterminate.
-    </ResponseField>
-
-    <ResponseField name="change_kind" type="string">
-      The kind of position change observed (`fills_source` records where the fills came from; `rule_version` the detection rule).
-    </ResponseField>
-  </Expandable>
-</ResponseField>
-
-<ResponseField name="completeness" type="object">
-  What the detection could and could not observe over the window.
-</ResponseField>
-
-<ResponseField name="has_more" type="boolean">
-  `true` when more rows remain beyond this page.
-</ResponseField>
-
-<ResponseField name="next_from_ms" type="integer">
-  Present when `has_more` is `true`. Pass it back as `from` to read the next page.
-</ResponseField>
-
-### Example
+## Request example
 
 <CodeGroup>
 
 ```bash cURL
-curl -G https://partner-api.bravadotrade.com/perps/liquidations \
+curl -G "https://partner-api.bravadotrade.com/perps/liquidations" \
   -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
   -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
   -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
@@ -113,7 +48,41 @@ curl -G https://partner-api.bravadotrade.com/perps/liquidations \
   -d evidence=confirmed,inferred
 ```
 
-```json Response (abbreviated)
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const url = new URL("https://partner-api.bravadotrade.com/perps/liquidations");
+url.searchParams.set("from", "2026-10-01T00:00:00Z");
+url.searchParams.set("to", "2026-10-02T00:00:00Z");
+url.searchParams.set("evidence", "confirmed,inferred");
+
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/perps/liquidations",
+    params={
+        "from": "2026-10-01T00:00:00Z",
+        "to": "2026-10-02T00:00:00Z",
+        "evidence": "confirmed,inferred",
+    },
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+Liquidations in `data`, oldest first, each with its evidence class. When `has_more` is `true`, page forward by passing `next_from_ms` back as `from`. An empty window returns an empty `data`. Size, price and equity figures are exact decimal **strings**. The shape below is illustrative.
+
+```json
 {
   "data": [
     {
@@ -149,9 +118,50 @@ curl -G https://partner-api.bravadotrade.com/perps/liquidations \
 }
 ```
 
-</CodeGroup>
+### Response fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `data` | array | Liquidations, oldest first. Fields below. |
+| `data[].liq_id` | string | Stable id for the detected liquidation. |
+| `data[].detected_ts_ms` | integer | When the liquidation was detected, unix milliseconds (`detected_ts` in seconds). |
+| `data[].instrument` | string | The instrument liquidated, by its venue-native id. |
+| `data[].venue` | string | The venue. |
+| `data[].address` | string | The liquidated account. |
+| `data[].evidence` | string | How it was established: `confirmed` (observed directly), `inferred` (reconstructed from account state), or `unknown`. |
+| `data[].position_side` | string \| null | The side liquidated, or `null` when it cannot be determined — never a guessed value. |
+| `data[].closed_size` | string \| null | Size closed, or `null` when indeterminate — never `0`. The sizing (`fill_size`, `size_before`, `size_after`), price/equity (`entry_price`, `fill_price`, `mark_before`, `mark_extreme`, `equity_before_usd`, `equity_after_usd`, `equity_drop_usd`, `liq_price_est`, `notional_usd`) and fee (`liq_fee_bps`, `expected_liq_fee_usd`, `fill_fee_usd`) fields follow the same null-not-zero rule. |
+| `data[].adl` | boolean \| null | Whether the liquidation was an auto-deleverage, or `null` when indeterminate. |
+| `data[].change_kind` | string | The kind of position change observed (`fills_source` records where the fills came from; `rule_version` the detection rule). |
+| `completeness` | object | What the detection could and could not observe over the window. |
+| `has_more` | boolean | `true` when more rows remain beyond this page. |
+| `next_from_ms` | integer | Present when `has_more` is `true`. Pass it back as `from` for the next page. |
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `range_too_large`, `invalid_evidence` (and other upstream value rules) | The window exceeds 31 days, an unknown evidence class, or a value the upstream rejects (passed through verbatim). |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled. |
+| 404 | `NOT_IMPLEMENTED` | A reserved upstream feature is not built yet. An upstream `501 not_implemented` is returned here as `404` so its typed reason survives — the DigitalOcean edge rewrites any 5xx body to HTML. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 504 | `UPSTREAM_TIMEOUT` | Upstream did not answer in time; retryable. |
 
 ## Related
 
-- [Long/short skew](/api/perps-data/skew) — positioning over the same observed account universe.
-- [Perps Data overview](/products/perps-data) — the product, its credential and shared conventions.
+<CardGroup cols={2}>
+  <Card title="Long/short skew" icon="scale" href="/api/perps-data/skew">
+    Positioning over the same observed account universe.
+  </Card>
+  <Card title="Open-interest history" icon="layers" href="/api/perps-data/oi-history">
+    OHLC of open interest in contracts.
+  </Card>
+  <Card title="Perps Data overview" icon="trending-up" href="/products/perps-data">
+    The product, its credential and shared conventions.
+  </Card>
+  <Card title="API credits" icon="coins" href="/api-credits">
+    How calls are metered and priced.
+  </Card>
+</CardGroup>

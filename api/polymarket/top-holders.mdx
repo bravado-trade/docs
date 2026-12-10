@@ -1,102 +1,195 @@
 ---
 title: "Top holders of a market"
 sidebarTitle: "/market/{condition_id}/top-holders"
-description: "The holders of one Polymarket market, ranked by shares, value, PnL or trade count, with per-market trade stats. Predexon-compatible field names; unknown cost or mark is null with a provenance label."
+description: "The holders of one Polymarket market, ranked by shares, value, PnL or trades, with per-market trade stats. Predexon-compatible field names; unknown cost or mark is null with a provenance label, never a fake zero."
+icon: "layers"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
+Lists the wallets holding an open position in one market, ranked by the metric you choose, with each holder's trade count and first/last trade time **in this market**. Fixed to Polymarket, no `venue` parameter.
 
-Lists the wallets holding an open position in one market, ranked by the metric you choose, with each holder's trade count and first/last trade time **in this market**. The route takes your **Data API** credential (`analytics.read`). Each successful response costs **1 API credit**.
+- **Exchange scope `ctf_v1_v2`** (stated in every response). ExchangeV3 (combo) fills are not covered yet.
+- **Same numbers as positions.** Each row has the same shares, mark, cost and PnL as the matching [global positions](/api/analytics/positions) row for that wallet and token.
+- **Unknown is `null`, never `0`.** For many open holders the cost of their shares cannot yet be attributed; those rows carry `cost_source: "unknown"` (or `unknown_implausible_avg`) and `null` cost-derived figures. Do not read `null` as a zero cost or a breakeven position.
 
-- **Venue: Polymarket only.** There is no `venue` parameter.
-- **Exchange scope: CTF Exchange V1 and V2** (`exchange_scope: "ctf_v1_v2"` on every response). Markets created on ExchangeV3 (combo markets, live since about 2026-11-02) are not covered yet.
-- **Predexon-compatible names.** `entries[]`, `rank`, `user`, `position_shares`, `position_value_usd`, `avg_price`, `realized_pnl`, `unrealized_pnl`, `trade_count`, `first_trade_at`, `last_trade_at`, `pagination` and `total_count` use Predexon's names, so you can switch base URLs. The other fields are additions.
-- **Same numbers as positions.** Each row has the same shares, mark, cost, realized and unrealized PnL as the matching row of [`GET /v2/polymarket/positions`](/api/analytics/positions) for that wallet and token.
-- **Traders only.** Protocol, operator and relayer contracts, including the non-trader position sink `0xa5ef39c3d3e10d0b270233af41cac69796b12966`, are not holders: they are excluded from `entries`, `total_count`, `total_holders` and every sort, exactly as in the multi-wallet [positions](/api/analytics/positions) lists.
-
-## `GET /v2/polymarket/market/{condition_id}/top-holders`
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/v2/polymarket/market/{condition_id}/top-holders?side=yes&sort=shares&limit=100
+https://partner-api.bravadotrade.com/v2/polymarket
 ```
 
-<ParamField path="condition_id" type="string" required>The market's CTF condition id: `0x` followed by 64 hex characters.</ParamField>
-<ParamField query="side" type="string">`yes` returns holders of the first outcome (`outcome_index` 0) only. `no` returns holders of the second outcome (`outcome_index` 1) only. Omit it to get both outcomes.</ParamField>
-<ParamField query="min_shares" type="string">Keep positions holding at least this many shares. A positive decimal with at most 6 decimal places.</ParamField>
-<ParamField query="min_trades" type="integer">Keep holders with at least this many trades in this market. Must be `1` or more. Holders with no trade record in this market are excluded.</ParamField>
-<ParamField query="include_count" type="boolean" default="false">`true` also fills `total_count`, `total_holders` and `unseeded_holders`. Otherwise those fields are `null`.</ParamField>
-<ParamField query="sort" type="string" default="shares">Rank by `shares`, `value` (position value at the current mark), `pnl` (realized + unrealized) or `trades` (trade count in this market). Always descending. A holder whose figure is unknown sorts **last** in every sort.</ParamField>
-<ParamField query="limit" type="integer" default="100">Rows per page, 1–100.</ParamField>
-<ParamField query="pagination_key" type="string">The `pagination.pagination_key` of the previous page. It only works with the same `side`, `min_shares`, `min_trades` and `sort`. A key from a different query is refused with a `400`.</ParamField>
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-Unknown query parameters, and parameters given twice, are refused with `400`. They are never ignored.
+## Request
 
-### Response
-
-<ResponseField name="entries" type="array" required>One object per (holder, outcome token), in rank order. The fields are in the table below.</ResponseField>
-<ResponseField name="pagination" type="object" required>`limit`, `count`, `has_more` (boolean) and `pagination_key` (string, `null` on the last page).</ResponseField>
-<ResponseField name="total_count" type="integer" required>Number of positions in the filtered set. `null` unless `include_count=true`.</ResponseField>
-<ResponseField name="total_holders" type="integer" required>Distinct holder wallets in the filtered set. `null` unless `include_count=true`.</ResponseField>
-<ResponseField name="unseeded_holders" type="integer" required>Wallets holding this market whose balance is not yet known. They are counted here but not ranked. `null` unless `include_count=true`.</ResponseField>
-<ResponseField name="condition_id" type="string" required>The requested condition id.</ResponseField>
-<ResponseField name="market_id" type="string" required>The Polymarket market id, or `null` if it is not known.</ResponseField>
-<ResponseField name="venue" type="string" required>Always `polymarket`.</ResponseField>
-<ResponseField name="exchange_scope" type="string" required>Always `ctf_v1_v2`: the CTF Exchange V1/V2 facts. ExchangeV3 (combo) fills are not included yet.</ResponseField>
-<ResponseField name="trade_stats_scope" type="string" required>Always `market`: `trade_count`, `first_trade_at` and `last_trade_at` count this market only, not the wallet's lifetime.</ResponseField>
-<ResponseField name="sort" type="string" required>The sort that was applied.</ResponseField>
-<ResponseField name="served_at" type="integer" required>Unix seconds when the response was built.</ResponseField>
-
-**Entry fields.** Money and share counts are plain JSON numbers built from exact integers. Prices are 0–1. Timestamps are unix seconds.
-
-| Field | Meaning |
+| Method & path | Description |
 | --- | --- |
-| `rank` | 1-based rank over the whole ordering. It continues across pages. |
-| `user` | Holder wallet (lowercase `0x`). |
-| `token_id` | Outcome token id (decimal string). |
-| `condition_id` | The market's condition id. |
-| `side` | `yes` (outcome 0) or `no` (outcome 1). `null` for any other outcome slot. |
-| `outcome` / `outcome_index` | The outcome label from the market metadata and its 0-based slot. |
-| `position_shares` | Shares held. |
-| `current_price` | The current mark, 0–1. `null` when `mark_source` is `unknown`. |
-| `position_value_usd` | `position_shares × current_price`. `null` when the mark is unknown. |
-| `cost_basis` / `avg_price` | Cost of the open shares, and cost per share. `null` when `cost_source` is `unknown` or `unknown_implausible_avg`. |
-| `realized_pnl` | Realized PnL on this position. `null` when the wallet has no realized-fills record for this token (`realized_pnl_source` is `not_in_projection`): unknown, not `0`. |
-| `unrealized_pnl` | Value minus cost. `null` when the mark or the cost is unknown, including a position none of whose shares has a known cost. |
-| `total_pnl` | `realized_pnl + unrealized_pnl`. `null` when either is `null`. |
-| `trade_count` / `first_trade_at` / `last_trade_at` | Trades in this market, and the times of the first and last. `null` when the wallet has no trade record in this market (for example, it received the shares by transfer). |
-| `cost_source` / `mark_source` | Provenance. `cost_source` is `lot_state`, `unknown`, or `unknown_implausible_avg` (the recorded cost would imply an average entry price above 1.00, which is impossible for a binary share, so cost is served as unknown). `unknown` and `unknown_implausible_avg` mean the cost-derived figures above are `null`. |
-| `shares_source` | Where the share count comes from: `book` or `fifo_lot`. |
-| `realized_pnl_source` | `fifo_fills` (sum of the token's fills) or `not_in_projection` (no fills record: `realized_pnl` is `null`). |
-| `unrealized_pnl_source` | `mark_and_lot_cost`, `unknown_mark` or `unknown_cost`. |
-| `updated_at` | Unix seconds of the position's latest economic event. `null` when none is recorded. |
-| `collateral` / `collateral_source` | The ERC-20 the token was minted with (lowercase `0x`), or `null` with `collateral_source: "unknown"`. Otherwise `collateral_source` is `pm_ctf_position`. |
-| `canonical` | `true` for the market's catalogued token; `false` for a token minted with a different collateral (it is grouped under its catalogued sibling's outcome and ranked at the sibling's price; `token_id` is the real on-chain id); `null` when unknown (not `false`). |
-| `identity_source` | `catalogue`, `collateral_sibling` or `uncatalogued`. |
-| `cost_alloc_source` / `cost_alloc_evidence` | The weakest cost-allocation source of the open lots (`PROTOCOL_FIXED`, `RELATIVE_FAIR_VALUE`, `COMPLETE_SET_PARITY`, `EQUAL`, `IMPLIED_RFV`, `BASIS_RECOVERED`); `null` means none recorded and is never `EQUAL`. `cost_alloc_evidence` is `"C"` for `EQUAL` and `BASIS_RECOVERED`, `"D"` for `IMPLIED_RFV`, otherwise `null`. |
-| `recognized_capital` / `recognized_capital_source` | USD, plain number. Proceeds on unknown-basis shares recognized as capital (PMWAS §7.7(b)); **not** PnL and not part of `realized_pnl` or `total_pnl`. `null` with `recognized_capital_source: "pre_convention"` when unknown; otherwise `fifo_fills`. |
+| `GET /market/{condition_id}/top-holders` | A market's holders, ranked |
 
-<Info>
-**Unknown is `null`, never `0`.** For many open holders, the cost of their shares cannot yet be attributed. Those rows have `cost_source: "unknown"` (or `unknown_implausible_avg`), with `avg_price`, `cost_basis`, `unrealized_pnl` and `total_pnl` all `null`. Do not read `null` as a zero cost or a breakeven position.
-</Info>
+## Parameters
 
-### Ordering and paging
+### Path
 
-Ties are broken by wallet, then token id. Paging is keyset-based, so a page never repeats or skips a row while the data does not change. With `sort=value` or `sort=pnl`, rows are ordered by **live** marks, so a page boundary is exact only while the marks hold between your two requests. `shares` and `trades` are exact.
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `condition_id` | string | Yes | The market's CTF condition id: `0x` + 64 hex. |
+
+### Query
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `side` | string | No | `yes` (first outcome) or `no` (second outcome) only. Omit for both. |
+| `min_shares` | string | No | Keep positions holding at least this many shares. Positive decimal, up to 6 places. |
+| `min_trades` | integer | No | Keep holders with at least this many trades **in this market** (≥ 1). Holders with no trade record here are excluded. |
+| `include_count` | boolean | No | Default `false`. `true` also fills `total_count`, `total_holders` and `unseeded_holders`; otherwise those are `null`. |
+| `sort` | string | No | Default `shares`. Rank by `shares`, `value`, `pnl` or `trades`. Always descending. A holder whose figure is unknown sorts **last**. |
+| `limit` | integer | No | Rows per page, 1–100. Default 100. |
+| `pagination_key` | string | No | Opaque cursor from the previous page; valid only with the same `side`, `min_shares`, `min_trades` and `sort`. |
+
+## Request example
+
+<CodeGroup>
+
+```bash cURL
+curl -G "https://partner-api.bravadotrade.com/v2/polymarket/market/0x1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd/top-holders" \
+  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
+  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
+  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
+  -d side=yes \
+  -d sort=shares \
+  -d include_count=true \
+  -d limit=100
+```
+
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const url = new URL(
+  "https://partner-api.bravadotrade.com/v2/polymarket/market/0x1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd/top-holders",
+);
+url.searchParams.set("side", "yes");
+url.searchParams.set("sort", "shares");
+url.searchParams.set("include_count", "true");
+url.searchParams.set("limit", "100");
+
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/v2/polymarket/market/0x1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd/top-holders",
+    params={"side": "yes", "sort": "shares", "include_count": "true", "limit": 100},
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+Illustrative. Money and share counts are plain numbers, prices `0`–`1`, timestamps unix seconds.
+
+```json
+{
+  "entries": [
+    {
+      "rank": 1,
+      "user": "0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+      "token_id": "714839...",
+      "condition_id": "0x1234abcd…",
+      "side": "yes",
+      "outcome": "Yes",
+      "outcome_index": 0,
+      "position_shares": 120000.0,
+      "current_price": 0.62,
+      "position_value_usd": 74400.0,
+      "cost_basis": 61200.0,
+      "avg_price": 0.51,
+      "realized_pnl": 2100.0,
+      "unrealized_pnl": 13200.0,
+      "total_pnl": 15300.0,
+      "trade_count": 42,
+      "first_trade_at": 1792000000,
+      "last_trade_at": 1794400000,
+      "cost_source": "lot_state",
+      "mark_source": "last_trade"
+    }
+  ],
+  "pagination": { "limit": 100, "count": 100, "has_more": true, "pagination_key": "eyJ…" },
+  "total_count": 1840,
+  "total_holders": 1790,
+  "unseeded_holders": 12,
+  "condition_id": "0x1234abcd…",
+  "market_id": "5123",
+  "venue": "polymarket",
+  "exchange_scope": "ctf_v1_v2",
+  "trade_stats_scope": "market",
+  "sort": "shares",
+  "served_at": 1794500000
+}
+```
+
+### Response fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `entries` | array | One object per (holder, outcome token), in rank order. Row fields below. |
+| `pagination` | object | `limit`, `count`, `has_more`, `pagination_key` (string, `null` on the last page). |
+| `total_count` | integer \| null | Positions in the filtered set. `null` unless `include_count=true`. |
+| `total_holders` | integer \| null | Distinct holder wallets in the filtered set. `null` unless `include_count=true`. |
+| `unseeded_holders` | integer \| null | Wallets holding this market whose balance is not yet known (counted, not ranked). `null` unless `include_count=true`. |
+| `condition_id` · `market_id` | string \| null | The condition id, and the Polymarket market id (`null` if unknown). |
+| `venue` | string | `polymarket`. |
+| `exchange_scope` | string | `ctf_v1_v2`. |
+| `trade_stats_scope` | string | `market`: `trade_count` / `first_trade_at` / `last_trade_at` count this market only. |
+| `sort` | string | The sort applied. |
+| `served_at` | integer | Unix seconds the response was built. |
+| `entries[].rank` | integer | 1-based rank over the whole ordering; continues across pages. |
+| `entries[].user` | string | Holder wallet, lowercase `0x`. |
+| `entries[].token_id` · `condition_id` | string | Outcome token id (decimal) and the market's condition id. |
+| `entries[].side` | string \| null | `yes` (outcome 0) or `no` (outcome 1); `null` for any other slot. |
+| `entries[].outcome` · `outcome_index` | string / integer | Outcome label and its 0-based slot. |
+| `entries[].position_shares` | number | Shares held. |
+| `entries[].current_price` | number \| null | Current mark, `0`–`1`. `null` when `mark_source` is `unknown`. |
+| `entries[].position_value_usd` | number \| null | `position_shares × current_price`. `null` when the mark is unknown. |
+| `entries[].cost_basis` · `avg_price` | number \| null | Cost of open shares and cost per share. `null` when `cost_source` is `unknown` / `unknown_implausible_avg`. |
+| `entries[].realized_pnl` | number \| null | Realized PnL on this position. `null` when no realized-fills record (`realized_pnl_source: "not_in_projection"`). |
+| `entries[].unrealized_pnl` · `total_pnl` | number \| null | Value − cost, and realized + unrealized. `null` when the mark or cost is unknown. |
+| `entries[].trade_count` · `first_trade_at` · `last_trade_at` | integer / integer \| null | Trades in this market and the first/last times; `null` when no trade record here. |
+| `entries[].cost_source` · `mark_source` | string | Provenance of cost and mark. `cost_source`: `lot_state`, `unknown`, `unknown_implausible_avg`. |
+
+Additional per-row provenance siblings (`shares_source`, `realized_pnl_source`, `unrealized_pnl_source`, `cost_alloc_source`/`cost_alloc_evidence`, `collateral`/`collateral_source`, `canonical`, `identity_source`, `recognized_capital`/`recognized_capital_source`, `updated_at`) carry the same meaning as on [global positions](/api/analytics/positions). Protocol, operator and relayer contracts (including the non-trader sink `0xa5ef39c3d3e10d0b270233af41cac69796b12966`) are excluded from `entries`, the counts and every sort.
 
 ## Errors
 
 | Status | Code | Meaning |
 | --- | --- | --- |
-| `400` | `unknown_param` | A query parameter this route does not accept. |
-| `400` | `invalid_param` | A malformed value: a bad `condition_id`, `side`, `sort`, `include_count`, `min_shares`, `min_trades` or `limit`, or a repeated parameter. |
-| `400` | `BAD_REQUEST` | Refused by the analytics service, for example a `pagination_key` from a different query. |
-| `404` | `NOT_FOUND` | The condition id is not a known Polymarket market. |
-| `401` / `403` / `402` / `429` | | Signature, scope, credit allowance, rate limit. |
-| `503` | `UNAVAILABLE` | The analytics source is unavailable. Retry. |
-
-Two layers answer a `400`, and their envelopes differ. The API edge sends `{"error": "<message>", "code": "unknown_param" | "invalid_param", "param": "<name>"}`. The analytics service sends `{"error": "BAD_REQUEST" | "NOT_FOUND" | "UNAVAILABLE", "message": "<message>"}`. Read the typed code from `code` when it is present, otherwise from `error`.
+| 400 | `unknown_param`, `invalid_param` | A query key the route does not declare, a repeated key, or a bad `condition_id`/`side`/`sort`/`include_count`/`min_shares`/`min_trades`/`limit`. |
+| 400 | `BAD_REQUEST` | Upstream value rule, e.g. a `pagination_key` from a different query. |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled. |
+| 404 | `NOT_FOUND` | The condition id is not a known Polymarket market. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 504 | `UPSTREAM_TIMEOUT` | Upstream did not answer in time; retryable. |
 
 ## Related
 
-- [Global positions](/api/analytics/positions): the same rows for any wallet, market or token.
-- [Market volume chart](/api/polymarket/volume-charts): the market's traded volume over time.
+<CardGroup cols={2}>
+  <Card title="Global positions" icon="table-list" href="/api/analytics/positions">
+    The same rows for any wallet, market or token.
+  </Card>
+  <Card title="Market volume chart" icon="chart-column" href="/api/polymarket/volume-charts">
+    The market's traded volume over time.
+  </Card>
+  <Card title="Candlesticks" icon="chart-candlestick" href="/api/polymarket/candlesticks">
+    The market's price over time.
+  </Card>
+  <Card title="Trades" icon="list" href="/api/polymarket/trades">
+    The fills behind the positions.
+  </Card>
+</CardGroup>

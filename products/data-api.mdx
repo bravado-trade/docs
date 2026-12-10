@@ -1,308 +1,88 @@
 ---
-title: "Data API: Trader Analytics and Combos Data"
+title: "Data API"
 sidebarTitle: "Overview"
-description: "The Bravado Data API provides on-chain PnL metrics, leaderboards, trade history and tax statements for any Polymarket wallet, plus market-wide Polymarket Combos data, under one credential."
-icon:
-  name: "chart-line"
-  library: "lucide"
+description: "On-chain wallet analytics, combos, perps and UMA resolution data for Polymarket and predict.fun — one HMAC credential with analytics.read, 1 credit a call."
+icon: "chart-line"
 ---
 
-<Info>
-  The **Data API** is about *traders and settlements*: wallets, PnL, positions, history and leaderboards derived from on-chain settlement (`/trader-analytics/*`), and market-wide Polymarket Combos data (`/v2/data/combos/*`). One credential with `analytics.read` covers both. For realtime *market* data, live trades and order books, see [Market Data](/products/market-data). Older material calls this product the "Trader Data API" or "Analytics API"; it is the same endpoint.
-</Info>
-
-Bravado's Data API combines on-chain settlement history, FIFO cost-basis accounting and current market prices to serve wallet performance. You can query performance data for your own wallet or any public address, useful for leaderboard analysis, due diligence on traders you want to copy, and year-end tax reporting. The base URL for all analytics endpoints is `https://partner-api.bravadotrade.com/trader-analytics`.
-
-## Authentication
-
-Sign Data API requests with your **partner API key**, using the same HMAC scheme as the Trade API. Send these headers on every call:
-
-| Header | Value |
-| --- | --- |
-| `X-BRAVADO-API-KEY` | Your public key |
-| `X-BRAVADO-TIMESTAMP` | Unix **milliseconds**, within ±30s of server time |
-| `X-BRAVADO-SIGNATURE` | Lowercase-hex HMAC-SHA256 of `timestamp\nMETHOD\ncanonical_path\nsha256_hex(body)`, keyed by your secret. The Data API is GET-only, so the body hash is always the empty-body constant `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`. |
-
-Your key needs the **`analytics.read`** scope (select the Data API product when creating the key in the [Console](https://console.bravadotrade.com/endpoints)), and your partner account needs the request's **venue** enabled — see [Venues](#venues) below.
-
-Every response carries `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`; a `429` includes `Retry-After`.
+The Bravado **Data API** is the read side of the platform: wallet performance derived from on-chain settlement, market-wide combos and perps data, and UMA resolution history. One credential with the `analytics.read` scope opens every product below, each metered the same way — 1 credit per call — and each returned verbatim from an upstream that owns the contract.
 
 <Note>
-  **No credentials needed** for `GET /healthz` and the free tax-report surface: `/traders/{address}/tax-report`, `/traders/{address}/tax-report/8949`, and `/traders/{address}/event-graph` are public.
+  The Data API reads and reports; it never trades. A read grant never implies an order path. To place orders, use the [Trade API](/products/trade-api) with a separate credential.
 </Note>
 
-<Warning>
-  **Deprecated:** `Authorization: Bearer <token>` with a Bravado-issued static token still works during the key-migration window and will be removed once all partners are migrated. New integrations must sign with partner keys.
-</Warning>
-
-## Venues
-
-Every Data API request belongs to exactly one venue, and your partner account must have that venue enabled (`403 VENUE_NOT_ENABLED` otherwise):
-
-| Venue | Paths | Notes |
-| --- | --- | --- |
-| **Polymarket** (default) | everything under `/trader-analytics/` | Full surface, including tax statements. See [Data API on Polymarket](/markets/polymarket/data-api). |
-| **Predict.fun** | `/trader-analytics/predict/*` | Core analytics (leaderboards, profiles, PnL, positions, trades, categories); realized PnL is already net of fees on this venue. See [Data API on Predict.fun](/markets/predict-fun/data-api). |
-
-<Warning>
-  All numeric fields in Data API responses, including PnL, volume, and prices, are returned as **JSON strings**. Always parse them as `BigDecimal` (or your language's equivalent arbitrary-precision type). Parsing as a float risks silent rounding errors on large values.
-</Warning>
-
-## Accounting coverage
-
-Bravado reconstructs wallet cost basis and realized PnL using a share-level FIFO engine. Open positions are marked to market. You can read public wallet analytics without a funded trading account.
-
-On Polymarket, processed wallets can also return PMWAS statements, R1 dispositions, performance metrics and R8 reconciliation certificates. A certificate reports internal accounting checks; it is not an independent audit opinion. Full statements depend on wallet processing and can return `503` with `available: false` while unavailable.
-
-Tax reports disclose whether they use PMWAS statements or a serving-engine FIFO fallback. The fallback does not provide the same lot lineage and cash-flow coverage as a full statement. [Entity rollups](/api/analytics/entity) aggregate mapped member wallets; they do not infer arbitrary wallet clusters.
-
-Predict.fun supports core wallet analytics. PMWAS statements, tax reports, reconciliation and entity rollups are Polymarket-only today.
-
-## Data-only access and onboarding
-
-You can use the Data API with an `analytics.read` key and no trading permissions. Bravado can arrange evaluation access, venue enablement and the appropriate request allowance directly. Confirm commercial use and redistribution terms during onboarding.
-
-Create an account in the [Bravado Console](https://console.bravadotrade.com/), then open **Endpoints** to configure your product and **API keys** to manage credentials. Contact the team if your organisation needs additional venue or product access. See [API credits](/api-credits) for published request costs; exact quotas and historical coverage depend on the product and dataset.
-
-## Kalshi market data
-
-With `analytics.read` and an explicit Kalshi data grant, a Data credential can read [native Kalshi market data](/api/market-data/kalshi-native): current order books, catalogue metadata, public trades and native candles. It can also query [captured Kalshi order-book history](/api/market-data/kalshi-history) under `/market-data/v1`, with an explicit Kalshi read-only data grant. This is a separate, limited captured dataset, not Kalshi trader analytics or a live WebSocket. Discover the available generations and capture intervals before integrating.
-
-## Trader intelligence
-
-Beyond leaderboards, use wallet profiles, open and closed positions, trade history and category performance. Polymarket top holders are available through `GET /clob-proxy/holders?market={conditionId}`; this proxies venue holder data and is not a smart-money score.
-
-For similar-wallet discovery, clusters, per-market intelligence or additional style labels, contact us to scope the analysis. These are custom development requests rather than existing general-purpose endpoints.
-
-## Key metrics
+## What's under it
 
 <CardGroup cols={2}>
-  <Card title="Realized PnL">
-    FIFO-realized net profit over the full position lifecycle including trades, splits, merges and market resolutions. Fees are already inside proceeds and cost basis (the figure is never reduced by fees a second time). A gain is realized when the market resolves or the position is sold; a later redemption only collects the cash. Splits and merges are correctly excluded from volume inflation.
+  <Card title="Trader Analytics" icon="user" href="/api/analytics/overview">
+    PnL, leaderboards, positions, trade logs, per-category breakdowns and formal PMWAS tax statements for any wallet.
   </Card>
-
-  <Card title="Unrealized PnL">
-    Open position shares marked to the latest CLOB midpoint prices. Updates in real time as market prices move.
+  <Card title="Combos Data" icon="layer-group" href="/api/combos-data/overview">
+    Every Polymarket combo settlement, its legs, aggregate stats and a combo leaderboard, plus a live settlement stream.
   </Card>
-
-  <Card title="Volume">
-    USDC notional traded, filtered to exclude CTF split, merge, and redeem transactions. This gives you true trading volume, not inflated on-chain throughput.
+  <Card title="Perps Data" icon="chart-column" href="/products/perps-data">
+    Read-only market data for Polymarket Perps: funding, open interest, basis, account skew and detected liquidations.
   </Card>
-
-  <Card title="Win rate">
-    Closed-position stats at the outcome level, a position is a "win" if it closed with positive realized PnL. Calculated independently of position size.
+  <Card title="UMA resolution" icon="scale-balanced" href="/products/uma-api">
+    How Polymarket markets settle through UMA's Optimistic Oracle — proposals, disputes and final outcomes.
   </Card>
 </CardGroup>
 
-## The `window` parameter
+With an explicit per-venue grant, the same credential also reads [Kalshi market data](/kalshi/overview) and the broader [Market Data](/products/market-data) surfaces.
 
-Analytics endpoints that document `window` accept a `?window=` query parameter that controls the rolling lookback period for returned metrics.
+## Base & authentication
 
-| Value | Description |
-| --- | --- |
-| `1h` | Last 1 hour |
-| `4h` | Last 4 hours |
-| `24h` | Last 24 hours (default for leaderboard endpoints) |
-| `7d` | Last 7 days |
-| `30d` | Last 30 days |
-| `90d` | Last 90 days |
-| `365d` | Last 365 days |
-| `all` | All-time |
-
-**What the window affects:** PnL, volume, and trade counts use daily or hourly rollups that respect the window boundary. Windowed queries are fast because they aggregate pre-computed buckets.
-
-**What the window does not affect:** Fee totals, streak metadata, and drawdown statistics are always computed all-time regardless of the `window` value. This is by design, these metrics are meaningless when truncated to a short window.
-
-```bash
-GET https://partner-api.bravadotrade.com/trader-analytics/traders/0x3a2b1c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b?window=30d
+```text
+https://partner-api.bravadotrade.com/trader-analytics
 ```
+
+Sign each request with your Data API credential (`analytics.read`), using the same HMAC-SHA256 contract as the Trade API:
+
+```http
+X-BRAVADO-API-KEY: <public key>
+X-BRAVADO-TIMESTAMP: <Unix timestamp in milliseconds>
+X-BRAVADO-SIGNATURE: <hex HMAC-SHA256 signature>
+```
+
+Create the key under **Endpoints → Data API** in the [Console](https://console.bravadotrade.com/endpoints); a key issued for one product is refused by the others. The surface is GET-only, so the signed body hash is always the empty-body constant. See [Authentication](/authentication) and [signing examples](/authentication-examples).
 
 <Note>
-  Wallet addresses are matched **case-insensitively**, and the `0x` prefix is optional — a bare 40-hex address, as returned in leaderboard rows, is accepted and treated identically.
+  `GET /healthz` and the tax surface (`/traders/{address}/tax-report`, `/tax-report/8949`, `/event-graph`) are **public** — no credentials, IP-rate-limited rather than metered.
 </Note>
 
-## Leaderboards
+## Credits, rate limits and venues
 
-Bravado maintains two live leaderboards ranked by the `window` you specify:
+- **1 credit per call** across every product. The per-key `analytics` rate bucket is independent of your trade budgets, so polling analytics can never starve order placement. Every response carries `X-RateLimit-Limit` / `-Remaining` / `-Reset`; a `429` adds `Retry-After`.
+- **Credit ceiling.** A spent monthly allowance answers `402 CREDIT_LIMIT_REACHED` with an `upgrade_url` — not a `429`; waiting does not clear it.
+- **Venues are a second entitlement.** Every request belongs to one venue, and your organisation must have it enabled (`403 VENUE_NOT_ENABLED` otherwise). Polymarket is the default and full surface; predict.fun is reached under `/trader-analytics/predict/*` and serves the core analytics (leaderboards, profiles, PnL, positions, trades, categories), where realized PnL is already net of fees. PMWAS statements, tax reports, reconciliation and entity rollups are Polymarket-only today.
 
-<Tabs>
-  <Tab title="PnL leaderboard">
-    Returns traders ranked over the selected window. The ranking runs in the database over the complete candidate set on the served column, with a deterministic tie-break, so pages never overlap. Default ranking is `total_pnl` for `window=all` and `realized_pnl` (what was realized inside the window) for windowed boards.
+## Accounting coverage
 
-    ```bash
-    GET https://partner-api.bravadotrade.com/trader-analytics/leaderboard?window=24h
-    ```
+Bravado reconstructs cost basis and realized PnL with a share-level FIFO engine and marks open positions to market; you can read any public wallet without a funded account. On Polymarket, batch-processed wallets additionally return PMWAS §20 statements, R1 dispositions, performance metrics and R8 reconciliation certificates. A certificate reports internal accounting checks — it is **not** an independent audit opinion — and a full statement can return `503` with `available: false` while a wallet is still being computed.
 
-    | Parameter | Description |
-    | --- | --- |
-    | `sort` | Ranking column: `total_pnl`, `realized_pnl`, `unrealized_pnl`, `volume_usdc`, `trades`, `active_positions`, `open_position_value`; `window=all` only: `win_rate`, `wins`, `losses`, `total_positions`. |
-    | `order` | `desc` (default) or `asc` — `sort=realized_pnl&order=asc` lists the worst performers first. |
-    | `is_mm_bot` | `true` keeps only wallets flagged `is_mm_bot`, `false` drops them (same gate as the row flag). |
-    | `limit` / `offset` | Page size (max 500) and offset. |
+Tax reports disclose whether they use a full PMWAS statement or a convention-grade FIFO fallback; the fallback carries less lot lineage and cash-flow coverage. [Entity rollups](/api/analytics/entity) aggregate mapped member wallets only — they never infer arbitrary wallet clusters.
 
-    The response carries `total` (size of the candidate set after `min_trades` and the bot filter; `null` only if it could not be counted), `has_more` (`offset + rows < total`), and echoes the resolved `sort` and `order`.
+<Warning>
+  Every numeric field — PnL, volume, prices, balances — is a JSON **string**. Parse with an arbitrary-precision decimal type; a float silently rounds large values. A value the engine cannot compute is `null`, never `0`.
+</Warning>
 
-    It also carries a `totals` object — a board-wide aggregate over that same candidate set, for a stat-strip header rather than for paging:
+## Onboarding
 
-    ```json
-    "totals": {
-      "traders": 2559852,
-      "volume_usdc": "18234567890.123000",
-      "trades": 9812340,
-      "realized_pnl": "1234567.890000",
-      "unrealized_pnl": "-45678.120000",
-      "total_pnl": "1188889.770000",
-      "profitable_traders": 13102,
-      "unprofitable_traders": 11343
-    }
-    ```
+Create an account in the [Console](https://console.bravadotrade.com/), open **Endpoints** to configure the Data API product, and manage credentials under **API keys**. A fresh organisation is created at first sign-in. Contact the team for additional venue or product access, evaluation quotas, or to confirm commercial use and redistribution terms. Published request costs are in [API credits](/api-credits).
 
-    `traders` always equals `total`. `profitable_traders`/`unprofitable_traders` classify by the sign of `total_pnl` (realized + current open mark-to-market) — the one figure defined the same way on every window. `totals` is `null` only if it could not be computed; it never adds latency, since it's computed alongside the ranked page rather than after it.
-  </Tab>
-  <Tab title="Volume leaderboard">
-    Returns traders ranked by USDC trading volume over the selected window. CTF infrastructure transactions are excluded. Ranked in the database over the complete candidate set, with the same deterministic wallet tie-break as the PnL leaderboard.
+## Related
 
-    ```bash
-    GET https://partner-api.bravadotrade.com/trader-analytics/leaderboard/volume?window=7d
-    ```
-
-    | Parameter | Description |
-    | --- | --- |
-    | `sort` | Ranking column: `volume_usdc` (default), `trades`, `volume_shares`. This board carries no PnL fields, so PnL sort keys are rejected here. |
-    | `order` | `desc` (default) or `asc` — pass `order=asc` to read the **bottom** of the board directly (e.g. the least-active traders), without walking pages backward from an unknown end. |
-    | `min_trades` | Minimum trade count (default `0`). |
-    | `limit` / `offset` | Page size (max 500) and offset. |
-
-    The response carries `total` (size of the candidate set after `min_trades`; `null` only if it could not be counted), `has_more`, and echoes the resolved `sort` and `order` — same paging contract as the PnL leaderboard. It also carries a `totals` object scoped to the same candidate set:
-
-    ```json
-    "totals": {
-      "traders": 3194081,
-      "volume_usdc": "90018699131.670208",
-      "volume_shares": "216739307194.687436",
-      "trades": 2172472283
-    }
-    ```
-
-    <Note>
-      This board's default `min_trades` is `0` (any wallet with at least one real fill), while the PnL leaderboard's default is `5` — that is the entire reason the volume board's candidate set is larger. Pass a matching `min_trades` to both endpoints to compare the same population; they are not different populations of traders.
-    </Note>
-  </Tab>
-</Tabs>
-
-## Trader profile
-
-The trader endpoints return comprehensive performance data for a single wallet across all markets.
-
-```bash
-GET https://partner-api.bravadotrade.com/trader-analytics/traders/{address}?window=30d
-```
-
-The response includes:
-
-| Field | Description |
-| --- | --- |
-| `realized_pnl` | Net closed-position profit; fees are inside the figure (basis `net`), not subtracted again |
-| `unrealized_pnl` | Mark-to-market open position value minus cost |
-| `volume` | USDC notional traded in the window |
-| `trade_count` | Number of individual fills |
-| `win_rate` | Fraction of closed positions that were profitable |
-| `open_positions` | Count of currently active positions |
-| `current_streak` | Consecutive winning (positive) or losing (negative) closed positions |
-| `max_drawdown` | Largest peak-to-trough equity decline, all-time |
-| `biggest_win` | Highest single-position realized PnL, all-time |
-| `biggest_loss` | Largest single-position realized loss, all-time |
-
-Additional per-wallet endpoints:
-
-| Endpoint | Description |
-| --- | --- |
-| `GET /traders/{address}/pnl` | PnL breakdown over the selected window |
-| `GET /traders/{address}/positions` | All positions (open and closed) for the wallet |
-| `GET /traders/{address}/trades` | Individual trade history |
-| `GET /traders/{address}/categories` | Performance grouped by market category |
-| `GET /traders/{address}/metrics` | Aggregate performance metrics |
-| `GET /traders/{address}/statements` | Full accounting statement for the wallet |
-| `GET /traders/{address}/reconciliation` | On-chain data reconciliation report |
-| `GET /traders/{address}/tax-report` | Downloadable tax report for the wallet |
-
-## Combos data
-
-The same Data API credential also serves market-wide data on Polymarket **Combos** (multi-leg parlays): every combo settlement on the venue, each combo's legs mapped to its underlying markets, aggregate stats and a combo trader leaderboard, plus a live settlement stream. These routes live under `/v2/data/combos` on the same host and cost 1 credit per request like the rest of the product.
-
-| Endpoint | Description |
-| --- | --- |
-| `GET /v2/data/combos` | Combos with at least one settlement, with legs and activity |
-| `GET /v2/data/combos/trades` | Every combo fill, newest first |
-| `GET /v2/data/combos/{combo_id}` | One combo, its underlying markets and recent settlements |
-| `GET /v2/data/combos/stats` | Volume, trades, traders, resolutions and top leg markets over a window |
-| `GET /v2/data/combos/leaderboard` | Wallets ranked by combo volume, PnL, trade count or win rate |
-| `WSS /stream/polymarket/partner/combos` | Live combo settlements (Market Data key) |
-
-See the [Combos Data API reference](/api/combos-data/overview). To quote and buy combos, use the [Combos API](/api/combos/overview) instead.
-
-## Perps data
-
-The same Data API credential also serves read-only **market data for Polymarket Perps** (perpetual futures): funding history and cross-venue funding comparison, open-interest and mark-versus-index basis rollups, long/short account skew and detected liquidations. These routes live under `/perps` on the same host and cost 1 credit per successful response like the rest of the product. This is market data, not execution — to trade perps, use the [Polymarket Perps Trade API](/api/trade/perps) instead.
-
-| Endpoint | Description |
-| --- | --- |
-| `GET /perps/funding/history` | Per-interval funding observations for one instrument, with hourly-normalised and annualised forms |
-| `GET /perps/funding/compare` | One symbol on the Polymarket perp against Binance, Bybit and Hyperliquid, interval-normalised |
-| `GET /perps/oi/history` | OHLC of open interest in contracts, plus closing USD notional per bucket |
-| `GET /perps/basis` | OHLC of mark, index and basis (bps) per bucket |
-| `GET /perps/skew` | Long/short account counts, contract sums and concentration over the observed account universe |
-| `GET /perps/liquidations` | Detected liquidations, each with its evidence class |
-
-See the [Perps Data overview](/products/perps-data).
-
-## UMA resolution
-
-The same Data API credential also serves **UMA resolution data** — how Polymarket markets settle through UMA's Optimistic Oracle (proposals, disputes and final settlement outcomes). These routes live under `/uma` on the same host and cost 1 credit per successful response like the rest of the product. They come in two surfaces:
-
-| Endpoint | Description |
-| --- | --- |
-| `GET /uma/question`, `/uma/market`, `/uma/recent` | The [live window](/api/analytics/uma-live) — lowest-latency reads of what is resolving right now (about 7 days settled, 14 days open) |
-| `GET /uma/history/question`, `/uma/history/market`, `/uma/history/recent` | [All history](/api/analytics/uma-history) from `pm_uma_oracle_events`, with `from` / `to`, keyset paging and `condition_id_source` provenance |
-
-The live push **stream** (`/uma/ws`) is a separate [Market Data](/products/market-data) surface on the `stream.read` credential. See the [UMA overview](/products/uma-api).
-
-## Tax statements
-
-Bravado generates formal accounting documents for tax reporting and financial reconciliation. Each statement type covers a specific aspect of wallet activity.
-
-<Accordion title="Dispositions (Form 8949-style)">
-  Lists every disposition as a row with disposal date, proceeds, cost basis and gain/loss, formatted to mirror IRS Form 8949 for US taxpayers. For wallets in the PMWAS batch each row also carries the acquisition date and the holding-period term (`SHORT` for positions held ≤ 365 days, `LONG` for positions held \> 365 days). For every other wallet the trading engine records no acquisition date per lot, so `date_acquired` and `term` are `UNKNOWN` (never guessed) and the response says so under `disclosure`; a combo row whose acquisition date is not recorded is `UNKNOWN` too. A redemption of a position that already resolved is a cash event, not a disposition: it is reported per year as `redemption_cash`. The row count is `total_rows` (`X-Total-Rows` on the CSV); pages never stand for the whole period.
-</Accordion>
-
-<Accordion title="Income">
-  Itemizes non-trade income received by the wallet: liquidity rewards, maker rebates and other program rewards, with count and fair-market value per kind. For wallets in the PMWAS batch this is attributed to tax years; for every other wallet only the all-time total (`income_all_time`) is available, per-year income is `null` (listed in `not_computed`) and is not included in `net_taxable_uusdc`.
-</Accordion>
-
-<Accordion title="Open positions">
-  A point-in-time snapshot of all open positions, share balances, cost bases, mark prices, and unrealized PnL. Useful for year-end Schedule D footnotes.
-</Accordion>
-
-<Accordion title="Capital flows">
-  A chronological log of deposits into and withdrawals from the wallet. Distinguishes between USDC.e and pUSD flows.
-</Accordion>
-
-<Accordion title="Performance metrics">
-  Quantitative performance summary:
-
-  | Metric | Description |
-  | --- | --- |
-  | **TWR** | Time-weighted return, eliminates the effect of capital inflows/outflows |
-  | **MWR** | Money-weighted return (IRR), accounts for the timing and size of capital flows |
-  | **NAV** | Net asset value at the statement date |
-  | **ROI** | Simple return on invested capital |
-  | **Win rate** | Closed-position win percentage |
-</Accordion>
-
-<Accordion title="Reconciliation certificate">
-  A machine-readable report of internal reconciliation checks for the processed statement. Read the individual check results and coverage disclosures; the certificate is not a guarantee of complete source history or an independent audit.
-</Accordion>
-
-```bash
-GET https://partner-api.bravadotrade.com/trader-analytics/traders/{address}/tax-report?year=2025
-```
+<CardGroup cols={2}>
+  <Card title="Trader Analytics endpoints" icon="list" href="/api/analytics/overview">
+    The full `/trader-analytics` reference.
+  </Card>
+  <Card title="Market Data" icon="radio" href="/products/market-data">
+    Live order books, trades and candles over REST and WebSocket.
+  </Card>
+  <Card title="API credits" icon="coins" href="/api-credits">
+    How calls and bytes are metered and priced.
+  </Card>
+  <Card title="Authentication" icon="key" href="/authentication">
+    The HMAC signing contract and helpers.
+  </Card>
+</CardGroup>

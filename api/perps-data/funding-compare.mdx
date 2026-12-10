@@ -1,100 +1,43 @@
 ---
-title: "GET /perps/funding/compare: Funding Comparison"
-sidebarTitle: "GET /funding/compare"
-api: "GET /perps/funding/compare"
-description: "One symbol on the Polymarket perp against Binance, Bybit and Hyperliquid, interval-normalised. A venue with no rows in a complete window is named, never shown a zero rate. Scope analytics.read."
+title: "Funding comparison"
+sidebarTitle: "/funding/compare"
+description: "One symbol on the Polymarket perp against Binance, Bybit and Hyperliquid, interval-normalised. A venue with no rows in a complete window is named, never shown a zero rate."
+icon: "arrow-left-right"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples).</Note>
+One symbol compared across venues: the Polymarket perp against Binance, Bybit and Hyperliquid, with every venue's funding normalised to the same interval so the rates line up. A venue that published **no rows** in an otherwise complete window is listed in `missing_venues` — it is never represented by a zero rate, because absent funding and zero funding are different facts. The response is served verbatim from the perps upstream; Bravado forwards it unchanged.
 
-One symbol compared across venues: the Polymarket perp against Binance, Bybit and Hyperliquid, with every venue's funding normalised to the same interval so the rates line up. A venue that published **no rows** in an otherwise complete window is listed in `missing_venues` — it is never represented by a zero rate, because absent funding and zero funding are different facts. Part of the [Perps Data](/products/perps-data) product; scope `analytics.read`.
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/perps/funding/compare
+https://partner-api.bravadotrade.com/perps
 ```
 
-### Query Parameters
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-<ParamField query="symbol" type="string" required>
-  The canonical symbol to compare, for example `BTC`. Matches `[A-Za-z0-9._-]{1,32}`. This endpoint takes a symbol, not a venue-native id, because it spans venues.
-</ParamField>
+## Request
 
-<ParamField query="from" type="string">
-  Start of the window. Accepts RFC3339, unix seconds or unix milliseconds.
-</ParamField>
+| Method & path | Description |
+| --- | --- |
+| `GET /funding/compare` | Cross-venue funding for one symbol |
 
-<ParamField query="to" type="string">
-  End of the window. Same formats as `from`. The window may span at most **31 days**; a wider range is refused with `400 range_too_large`.
-</ParamField>
+## Parameters
 
-<ParamField query="limit" type="integer" default="1000">
-  Rows per page, `1`–`5000`.
-</ParamField>
+### Query
 
-### Response
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `symbol` | string | Yes | The canonical symbol to compare (e.g. `BTC`). Matches `[A-Za-z0-9._-]{1,32}`. A symbol, not a venue-native id, because it spans venues. |
+| `from` | string | No | Window start. RFC3339, unix seconds or unix milliseconds. |
+| `to` | string | No | Window end, same formats. The window may span at most **31 days**; a wider range is refused `400 range_too_large`. |
+| `limit` | integer | No | Rows per page, `1`–`5000`. Default `1000`. |
 
-Interval-normalised funding for the symbol across venues in `series`, plus the venues that had nothing to show.
-
-<ResponseField name="symbol" type="string">
-  The symbol being compared.
-</ResponseField>
-
-<ResponseField name="series" type="object">
-  Per-venue observations, keyed by venue (`polymarket`, `binance`, `bybit`, `hyperliquid`). Each value is an array of points.
-
-  <Expandable title="Point fields">
-    <ResponseField name="funding_time_ms" type="integer">
-      When the funding applies, in unix milliseconds (`funding_time` carries the same instant in seconds).
-    </ResponseField>
-
-    <ResponseField name="funding_rate" type="string">
-      The venue-published per-interval funding rate, as an exact decimal string (`funding_rate_raw` is the unprocessed value).
-    </ResponseField>
-
-    <ResponseField name="hourly_rate" type="string">
-      The rate normalised to a per-hour figure, so venues on different intervals are comparable.
-    </ResponseField>
-
-    <ResponseField name="annualized_pct" type="string">
-      The rate expressed as an annualised percentage.
-    </ResponseField>
-
-    <ResponseField name="interval_minutes" type="integer">
-      The interval this observation applies to, in minutes.
-    </ResponseField>
-
-    <ResponseField name="interval_source" type="string">
-      How the interval was determined.
-    </ResponseField>
-
-    <ResponseField name="provenance" type="string">
-      Where the rate came from.
-    </ResponseField>
-
-    <ResponseField name="funding_cap" type="string">
-      The venue's funding cap for the interval, when published.
-    </ResponseField>
-  </Expandable>
-</ResponseField>
-
-<ResponseField name="missing_venues" type="array">
-  Venues with no rows in the window. A venue here is omitted from `series` entirely; it is **not** served as a zero rate.
-</ResponseField>
-
-<ResponseField name="has_more" type="boolean">
-  `true` when more rows remain beyond this page.
-</ResponseField>
-
-<ResponseField name="next_from_ms" type="integer">
-  Present when `has_more` is `true`. Pass it back as `from` to read the next page.
-</ResponseField>
-
-### Example
+## Request example
 
 <CodeGroup>
 
 ```bash cURL
-curl -G https://partner-api.bravadotrade.com/perps/funding/compare \
+curl -G "https://partner-api.bravadotrade.com/perps/funding/compare" \
   -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
   -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
   -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
@@ -103,7 +46,41 @@ curl -G https://partner-api.bravadotrade.com/perps/funding/compare \
   -d to=2026-10-02T00:00:00Z
 ```
 
-```json Response (abbreviated)
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const url = new URL("https://partner-api.bravadotrade.com/perps/funding/compare");
+url.searchParams.set("symbol", "BTC");
+url.searchParams.set("from", "2026-10-01T00:00:00Z");
+url.searchParams.set("to", "2026-10-02T00:00:00Z");
+
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/perps/funding/compare",
+    params={
+        "symbol": "BTC",
+        "from": "2026-10-01T00:00:00Z",
+        "to": "2026-10-02T00:00:00Z",
+    },
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+Interval-normalised funding for the symbol across venues in `series`, keyed by venue, plus the venues that had nothing to show in `missing_venues`. Rates are exact decimal **strings**. The shape below is illustrative.
+
+```json
 {
   "symbol": "BTC",
   "series": {
@@ -135,9 +112,48 @@ curl -G https://partner-api.bravadotrade.com/perps/funding/compare \
 }
 ```
 
-</CodeGroup>
+### Response fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `symbol` | string | The symbol being compared. |
+| `series` | object | Per-venue observations, keyed by venue (`polymarket`, `binance`, `bybit`, `hyperliquid`). Each value is an array of points. |
+| `series.<venue>[].funding_time_ms` | integer | When the funding applies, unix milliseconds (`funding_time` in seconds). |
+| `series.<venue>[].funding_rate` | string | The venue-published per-interval rate, exact decimal string. |
+| `series.<venue>[].hourly_rate` | string | The rate normalised to a per-hour figure, so venues on different intervals are comparable. |
+| `series.<venue>[].annualized_pct` | string | The rate expressed as an annualised percentage. |
+| `series.<venue>[].interval_minutes` | integer | The interval this observation applies to, in minutes. |
+| `series.<venue>[].interval_source` | string | How the interval was determined. |
+| `series.<venue>[].provenance` | string | Where the rate came from. |
+| `missing_venues` | array | Venues with no rows in the window. A venue here is omitted from `series` entirely; it is **not** served as a zero rate. |
+| `has_more` | boolean | `true` when more rows remain beyond this page. |
+| `next_from_ms` | integer | Present when `has_more` is `true`. Pass it back as `from` for the next page. |
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `range_too_large` (and other upstream value rules) | The window exceeds 31 days, or a value the upstream rejects (passed through verbatim). |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled. |
+| 404 | `NOT_IMPLEMENTED` | A reserved upstream feature is not built yet. An upstream `501 not_implemented` is returned here as `404` so its typed reason survives — the DigitalOcean edge rewrites any 5xx body to HTML. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 504 | `UPSTREAM_TIMEOUT` | Upstream did not answer in time; retryable. |
 
 ## Related
 
-- [Funding history](/api/perps-data/funding-history) — the per-interval observations for a single instrument.
-- [Perps Data overview](/products/perps-data) — the product, its credential and shared conventions.
+<CardGroup cols={2}>
+  <Card title="Funding history" icon="percent" href="/api/perps-data/funding-history">
+    Per-interval observations for one instrument.
+  </Card>
+  <Card title="Basis" icon="activity" href="/api/perps-data/basis">
+    OHLC of mark, index and basis in basis points.
+  </Card>
+  <Card title="Perps Data overview" icon="trending-up" href="/products/perps-data">
+    The product, its credential and shared conventions.
+  </Card>
+  <Card title="API credits" icon="coins" href="/api-credits">
+    How calls are metered and priced.
+  </Card>
+</CardGroup>

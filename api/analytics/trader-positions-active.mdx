@@ -1,86 +1,160 @@
 ---
-title: "GET /traders/{address}/positions/active: Open Positions"
+title: "Active positions"
 sidebarTitle: "/traders/{address}/positions/active"
-api: "GET /trader-analytics/traders/{address}/positions/active"
-description: "The wallet's currently open positions."
+description: "A wallet's currently open positions only — shares, cost basis, live marks and unrealized PnL, with honest unknowns."
+icon: "circle-dot"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+Returns only the wallet's currently open positions. The row shape is the same as [`/traders/{address}/positions`](/api/analytics/trader-positions): shares, cost basis, a live mark and unrealized PnL, with every unknown reported as `null` rather than `0`.
 
+<Note>
+  This per-wallet route pages with `offset` over a live set. For an exact enumeration that resumes after the last row served, page [`GET /positions?wallet=...&status=open`](/api/analytics/positions) instead.
+</Note>
 
-Returns only the wallet's currently open positions. Response shape matches [/positions](/api/analytics/trader-positions).
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/trader-analytics/traders/{address}/positions/active
+https://partner-api.bravadotrade.com/trader-analytics
 ```
 
-### Path Parameters
+Sign with your **Data API credential** (`analytics.read`). See [Authentication](/authentication) and the drop-in [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-<ParamField path="address" type="string" required>
-  Wallet address: `0x` followed by 40 hex characters.
-</ParamField>
+## Request
 
-### Query Parameters
+| Method & path | Description |
+| --- | --- |
+| `GET /traders/{address}/positions/active` | Polymarket open positions for one wallet |
+| `GET /predict/traders/{address}/positions/active` | The same over the predict.fun venue |
 
-<ParamField query="limit" type="integer" default="100">
-  Page size, 1 to 1000. A value outside that range returns `400`.
-</ParamField>
+## Parameters
 
-<ParamField query="offset" type="integer" default="0">
-  Number of positions to skip. Page with `limit` and `offset` until `positions` is shorter than `limit`. Offset paging runs over a live set: if the wallet's positions open, close or re-rank between two requests, a row can be skipped or returned twice. For an exact enumeration use the cursor route, [`GET /positions?wallet=...&status=open`](/api/analytics/positions), which resumes after the last row served.
-</ParamField>
+### Path
 
-<ParamField query="include_uncatalogued" default="false" type="string">
-  `true` or `false`; any other value returns `400` with `"code": "invalid_include_uncatalogued"`. Also lists held tokens that are not in the market catalogue and have no mark (`identity_source` `uncatalogued`, `mark_source` `unknown`, null value). By default they are left out and counted in `uncatalogued_count`, a subset of `unpriced_positions`.
-</ParamField>
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `address` | string | Yes | Wallet as `0x` + 40 hex. Case-insensitive; the `0x` prefix is optional. |
 
-### Response
+### Query
 
-<ResponseField name="trader" type="string" required>The wallet, as requested.</ResponseField>
-<ResponseField name="positions" type="array" required>Open position rows. Same row shape as the [field reference](/api/analytics/trader-positions#response-position-fields).</ResponseField>
-<ResponseField name="total" type="integer" required>Number of positions before paging.</ResponseField>
-<ResponseField name="limit" type="integer" required>The page size applied.</ResponseField>
-<ResponseField name="offset" type="integer" required>The offset applied.</ResponseField>
-<ResponseField name="unpriced_positions" type="integer" required>Open positions with an unknown mark, over the whole list before paging (0 included). It equals the number of open rows whose `mark_source` is `unknown`; those rows are listed with null mark and value, never valued at `0`. The profile (`GET /traders/{address}`) does not serve this count.</ResponseField>
-<ResponseField name="unbooked_activity" type="object" required>
-  Disclosure of activity the positions and PnL on this response do **not** include. Same block as on [`GET /traders/{address}`](/api/analytics/trader#response). Always present; never `null`, and never an empty object. Until Polymarket Protocol V2 Binary and NegRisk (module 1 and 2) fills are booked, every figure for a wallet that traded those markets omits those fills, and this block says how many.
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `limit` | integer | No | Page size, 1–1000. Default 100. Out of range is `400`. |
+| `offset` | integer | No | Positions to skip. Default 0. Page until `positions` is shorter than `limit`. Offset paging is over a live set — for exact enumeration use the [`/positions`](/api/analytics/positions) cursor. |
+| `include_uncatalogued` | string | No | `true` / `false` (default `false`); any other value is `400 invalid_include_uncatalogued`. Also lists held tokens with no catalogue row and no mark (`identity_source` `uncatalogued`, `mark_source` `unknown`, null value); otherwise excluded and counted in `uncatalogued_count` (a subset of `unpriced_positions`). |
 
-  <Expandable title="unbooked_activity fields">
-    <ResponseField name="status" type="string">
-      `unbooked`: fills exist that the figures omit (see `sources`). `none`: this wallet has no such fills. `unknown`: the source could not be read, so whether fills are omitted is unknown (this is never served as `none`). `not_applicable`: the venue has no such activity (predict.fun has no Protocol V2 modules), or the address is not a valid wallet.
-    </ResponseField>
+## Request example
 
-    <ResponseField name="sources" type="array">
-      Empty unless `status` is `unbooked`. Then one object: `source` (`pv2_module`), `modules` (`[1, 2]`), `fills` (fills omitted from the figures), `captured_fills` (all module 1/2 fills the wallet made as maker, booked or not), `binary_fills` and `negrisk_fills` (they split `captured_fills`, not `fills`), `first_ts` and `last_ts` (unix seconds of the earliest and latest omitted fill), and `reason`. `fills` can be lower than the true number of omitted fills, never higher: a fill counts as booked when the wallet has a buy or sell book entry in the same transaction (a transfer, convert or redeem entry does not count), so a `none` means no transaction with such a fill lacks one, not proof that every fill is booked.
-    </ResponseField>
-
-    <ResponseField name="reason" type="string">
-      Present only when `status` is `unknown` or `not_applicable`: why.
-    </ResponseField>
-
-    <ResponseField name="as_of" type="integer">
-      Unix seconds of the snapshot the answer was read from. Refreshed every five minutes; a fill newer than `as_of` may not be counted yet.
-    </ResponseField>
-  </Expandable>
-</ResponseField>
-
-See [/positions field reference](/api/analytics/trader-positions#response-position-fields) for the row schema. Every row carries `identity_source`: `catalogue`, or `uncatalogued` when the held token is not in the market catalogue (its market, outcome and title are then unknown). An invalid `limit` or `offset` returns `400` with an `error` message and no `code`.
-
-<ResponseField name="uncatalogued_count" type="integer">Held tokens that are not in the market catalogue and have no mark, over the whole open list regardless of paging. A subset of `unpriced_positions`. Omitted when the open list is unknown (`open_value_source` is set).</ResponseField>
-
-## Errors
-
-Errors return `{"error": "...", "code": "..."}`.
-
-| Status | `code` | Meaning |
-|---|---|---|
-| 400 | `invalid_include_uncatalogued` | `include_uncatalogued` was not `true` or `false`. |
-
-### Example
+<CodeGroup>
 
 ```bash cURL
-curl https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../positions/active \
+curl "https://partner-api.bravadotrade.com/trader-analytics/traders/0x821dab0565ebf5b327f51db06223fdcfe01acf16/positions/active" \
   -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
   -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
   -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>"
 ```
+
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const address = "0x821dab0565ebf5b327f51db06223fdcfe01acf16";
+const url = `https://partner-api.bravadotrade.com/trader-analytics/traders/${address}/positions/active`;
+
+const res = await bravadoFetch(url);
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+address = "0x821dab0565ebf5b327f51db06223fdcfe01acf16"
+res = http.get(
+    f"https://partner-api.bravadotrade.com/trader-analytics/traders/{address}/positions/active"
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+Money and share fields are exact decimal **strings** — parse with a decimal type.
+
+```json
+{
+  "trader": "0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+  "positions": [
+    {
+      "token_id": "7390346044733703673979810981713454788217262553112973580159592257689325355057",
+      "market_id": "2243308",
+      "question": "Will BTC close above $95,000 on Dec 31?",
+      "outcome": "No",
+      "category": "Crypto",
+      "shares": "5155.920902",
+      "avg_cost_cents": "86.58",
+      "mark_price_cents": "89.15",
+      "value_usdc": "4596.503484",
+      "unrealized_pnl": "132.323190",
+      "realized_pnl": "0.000000",
+      "mark_source": "quote",
+      "mark_ts": 1795693341,
+      "identity_source": "catalogue",
+      "roi_pct": 2.96,
+      "open_shares": "5155.920902",
+      "resolved_unredeemed_shares": "0.000000"
+    }
+  ],
+  "total": 1170,
+  "limit": 100,
+  "offset": 0,
+  "unpriced_positions": 0,
+  "uncatalogued_count": 0,
+  "unbooked_activity": {
+    "status": "none",
+    "sources": [],
+    "as_of": 1795694073
+  }
+}
+```
+
+### Response fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `trader` | string | The wallet, normalised to lowercase `0x`. |
+| `positions` | array | Open position rows. Row shape is the [`/positions` field reference](/api/analytics/trader-positions#position-row-fields). Every row carries `identity_source` (`catalogue` or `uncatalogued`). |
+| `total` | integer | Open positions before paging. |
+| `limit` / `offset` | integer | Page size and offset applied. |
+| `unpriced_positions` | integer | Open positions with an unknown mark (`mark_source` `unknown`), over the whole list; listed with null mark and value, never `0`. |
+| `uncatalogued_count` | integer | Held tokens with no catalogue row and no mark, over the whole open list regardless of paging. A subset of `unpriced_positions`. Omitted when the open list is unknown (`open_value_source` set). |
+| `unbooked_activity` | object | Disclosure of activity the figures omit. Same block as on the [trader profile](/api/analytics/trader). Always present. |
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `invalid_include_uncatalogued` | `include_uncatalogued` was not `true` or `false`. |
+| 400 | — | Invalid `limit` or `offset`. |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or venue not enabled. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 504 | `UPSTREAM_TIMEOUT` | Analytics service did not answer in time; retryable. |
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Open + closed positions" icon="layer-group" href="/api/analytics/trader-positions">
+    Both subsets, with the full row-field reference.
+  </Card>
+  <Card title="Closed positions" icon="circle-check" href="/api/analytics/trader-positions-closed">
+    Settled and exited positions, keyset-paginated.
+  </Card>
+  <Card title="Positions across all wallets" icon="table-list" href="/api/analytics/positions">
+    The integer-exact, cursor-paginated positions surface.
+  </Card>
+  <Card title="Trader profile" icon="user" href="/api/analytics/trader">
+    Headline PnL, volume and streaks for the wallet.
+  </Card>
+</CardGroup>

@@ -1,60 +1,87 @@
 ---
-title: "GET /traders/{address}/categories: Per-Category Breakdown"
+title: "Category breakdown"
 sidebarTitle: "/traders/{address}/categories"
-api: "GET /trader-analytics/traders/{address}/categories"
-description: "Per-category PnL and volume breakdown for the wallet."
+description: "A wallet's realized PnL, volume and win rate split by market category over a rolling window."
+icon: "tags"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
-
-
-Returns per-category PnL and volume breakdown for the wallet.
-
-```text
-GET https://partner-api.bravadotrade.com/trader-analytics/traders/{address}/categories
-```
+Breaks one wallet's performance down by market category — Politics, Crypto, Sports and the rest — over a rolling window, returning realized PnL, volume, trade count and win rate per category. The classification is the same canonical one the leaderboards' `category` field uses, so a wallet's dominant category here agrees with its label on the board.
 
 <Note>
-  **Category values changed 2026-09-12 (Polymarket only).** `category` now comes from the
-  same canonical classification the [PnL](/api/analytics/leaderboard) and
-  [volume](/api/analytics/leaderboard-volume) leaderboards' `category` field reads, so a
-  wallet's dominant category here and on the board can no longer disagree. Previously this
-  endpoint used a different, less reliable heuristic (the lowest-numbered Polymarket tag on
-  the market's event) that could surface a raw entity name instead of a topic — e.g.
-  `"Iran"` or `"patriots"` instead of `Geopolitics` or `Sports`. If you cached or hardcoded
-  any of the old values, re-check them: casing is now consistent, and several buckets
-  (Sports especially) now include markets that used to appear under a narrower or noisier
-  label. The response shape is unchanged. On predict.fun, categories still come from that
-  venue's own tag tree and were not affected by this change — they use a different
-  vocabulary from the leaderboard's `category` field, which is not available on that venue
-  at all yet.
+  **Category values changed 2026-09-12 (Polymarket).** `category` now comes from the canonical classification shared with the [PnL](/api/analytics/leaderboard) and [volume](/api/analytics/leaderboard-volume) leaderboards, replacing an older heuristic (the lowest-numbered event tag) that could surface a raw entity name like `"Iran"` or `"patriots"` instead of `Geopolitics` or `Sports`. Casing is now consistent and several buckets (Sports especially) widened. The response shape is unchanged. predict.fun categories come from that venue's own tag tree and were not affected.
 </Note>
 
-### Path Parameters
+## Base & authentication
 
-### Query Parameters
+```text
+https://partner-api.bravadotrade.com/trader-analytics
+```
 
-<ParamField query="window" default="all" type="string">
-  Rolling time window. Accepted values: `1h`, `4h`, `24h`, `7d`, `30d`, `90d`, `365d`, `all`.
-</ParamField>
+Sign with your **Data API credential** (`analytics.read`); the HMAC contract is the standard four-field payload. See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-### Response
+## Request
 
-An array of category breakdown objects.
+| Method & path | Description |
+| --- | --- |
+| `GET /traders/{address}/categories` | Polymarket per-category breakdown |
+| `GET /predict/traders/{address}/categories` | The same breakdown over the predict.fun venue |
 
-### Example
+## Parameters
+
+### Path
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `address` | string | Yes | Wallet as `0x` + 40 hex. Case-insensitive; the `0x` prefix is optional. |
+
+### Query
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `window` | string | No | Rolling window: `1h`, `4h`, `24h`, `7d`, `30d`, `90d`, `365d`, `all`. Default `all`. |
+| `basis` | string | No | Fee basis per category: `net` (default — each category's realized PnL is net of its own fees, so the rows sum to the profile) or `gross` (pre-fee). |
+
+## Request example
 
 <CodeGroup>
 
 ```bash cURL
-curl -G https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../categories \
+curl -G "https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../categories" \
   -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
   -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
   -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
   -d window=90d
 ```
 
-```json Response (abbreviated)
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const url = new URL("https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../categories");
+url.searchParams.set("window", "90d");
+
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../categories",
+    params={"window": "90d"},
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+An array of category breakdown objects, one per category the wallet traded in the window.
+
+```json
 [
   {
     "category": "Politics",
@@ -66,4 +93,36 @@ curl -G https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../c
 ]
 ```
 
-</CodeGroup>
+### Response fields
+
+Money fields are exact decimal **strings** — parse them with an arbitrary-precision type.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `category` | string | Market category — one of the canonical buckets (`Politics`, `Crypto`, `Sports`, …); `Other` is a real residual bucket, not a fallback. |
+| `realized_pnl` | string | Realized PnL in USDC for the category over the window, on the requested `basis`. |
+| `volume_usdc` | string | USDC notional traded in the category over the window. |
+| `trades` | integer | Trade events in the category over the window. |
+| `win_rate` | string | Fraction of the category's closed positions that were profitable, `"0"`–`"1"`. |
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | — | Invalid `window` or `basis`. |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 504 | `UPSTREAM_TIMEOUT` | The analytics service did not answer in time; retryable. |
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Trader profile" icon="user" href="/api/analytics/trader">
+    The wallet's headline PnL and style, including its primary category.
+  </Card>
+  <Card title="PnL leaderboard" icon="ranking-star" href="/api/analytics/leaderboard">
+    Rank wallets, and filter the board by dominant category.
+  </Card>
+</CardGroup>

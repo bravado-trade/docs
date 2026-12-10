@@ -1,46 +1,86 @@
 ---
-title: "GET /traders/{address}/metrics: Performance Metrics (R5/R6/R7)"
+title: "Performance metrics"
 sidebarTitle: "/traders/{address}/metrics"
-api: "GET /trader-analytics/traders/{address}/metrics"
-description: "Low-latency R5/R6/R7 performance and fee metrics without the full R1 disposition set."
+description: "The PMWAS §20 R5–R7 performance and fee metrics plus the R8 reconciliation certificate, without assembling the full R1 disposition set — the lowest-latency statement read."
+icon: "gauge"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+Returns the PMWAS §20 performance certificate for a processed wallet — R5 (realized summary), R6 (fee breakdown by role), R7 (performance metrics such as ROI, TWR and win rate) and the R8 reconciliation certificate — without building the full R1 disposition set. It is the lowest-latency way to read a wallet's headline accounting metrics.
 
 <Warning>
-Statements are precomputed for a set of wallets. For any other wallet this endpoint returns `404` with `"code": "STATEMENT_NOT_AVAILABLE"`, and retrying will not change the answer. For realized, unrealized and overall PnL of any wallet, including open positions that were never closed, use [`GET /traders/{address}`](/api/analytics/trader).
+  Statements are precomputed for a set of wallets. For any other wallet this endpoint returns **`404 STATEMENT_NOT_AVAILABLE`**, and retrying will not change the answer. For realized, unrealized and overall PnL of **any** wallet — including open positions never closed — use [`/traders/{address}`](/api/analytics/trader).
 </Warning>
 
-
-Returns R5, R6, and R7 report metrics without assembling the full R1 disposition set. This is the lowest-latency way to retrieve performance and fee data for a wallet.
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/trader-analytics/traders/{address}/metrics
+https://partner-api.bravadotrade.com/trader-analytics
 ```
 
-### Path Parameters
+Sign with your **Data API credential** (`analytics.read`); the HMAC contract is the standard four-field payload. See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-### Query Parameters
+## Request
 
- 
+| Method & path | Description |
+| --- | --- |
+| `GET /traders/{address}/metrics` | PMWAS §20 R5–R8 metrics certificate |
 
-### Response: R7 Performance Fields
+**Polymarket only.** The PMWAS statement set is produced by Polymarket-specific jobs, so there is no `/predict/...` variant — the predict.fun mount `404`s it.
 
-             
+## Parameters
 
-### Example
+### Path
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `address` | string | Yes | Wallet as `0x` + 40 hex. Case-insensitive; the `0x` prefix is optional. |
+
+### Query
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `basis` | string | No | Fee basis: `gross` (default) or `net`. |
+| `income` | string | No | Income display: `total` (default), `detail`, `none`. |
+
+## Request example
 
 <CodeGroup>
 
 ```bash cURL
-curl -G https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../metrics \
+curl -G "https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../metrics" \
   -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
   -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
   -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
   -d basis=net
 ```
 
-```json Response (abbreviated)
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const url = new URL("https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../metrics");
+url.searchParams.set("basis", "net");
+
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../metrics",
+    params={"basis": "net"},
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+```json
 {
   "trader": "0xabc...",
   "r7": {
@@ -53,8 +93,45 @@ curl -G https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../m
 }
 ```
 
-</CodeGroup>
+### Response fields
 
-<Note>
-  `uusdc` fields are micro-USDC integers. Divide by `1,000,000` to convert to display USDC.
-</Note>
+`uusdc` fields are **micro-USDC integer strings** — divide by `1,000,000` for display USDC. Ratios (`roi`, `twr`, `win_rate`) are decimal strings.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `trader` | string | The wallet, lowercase `0x`. |
+| `r5` | object | Realized summary — realized PnL, proceeds, cost basis and recognized capital, in micro-USDC. |
+| `r6` | object | Fee breakdown by role (maker / taker), reflecting `basis` and `income`. |
+| `r7` | object | Performance metrics (fields below). |
+| `r8` | object | Reconciliation certificate — the internal accounting checks (I1–I4 + `all_zero`) and the §13 I5 capital-conservation gate. Not an independent audit opinion. |
+| `r7.nav_uusdc` | string | Net asset value at the statement date, micro-USDC. |
+| `r7.trading_pnl_uusdc` | string | Trading PnL, micro-USDC. |
+| `r7.roi` | string | Simple return on invested capital. |
+| `r7.twr` | string | Time-weighted return. |
+| `r7.win_rate` | string | Closed-position win fraction, `"0"`–`"1"`. |
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled. |
+| 404 | `STATEMENT_NOT_AVAILABLE` | No statement has been computed for this wallet (the upstream's `503 {available:false}` is mapped to a `404` so the message survives the edge). Retrying will not create it — use [`/traders/{address}`](/api/analytics/trader). |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 503 | — | A genuine analytics-source outage (distinct from `STATEMENT_NOT_AVAILABLE`). Retry shortly. |
+| 504 | `UPSTREAM_TIMEOUT` | The analytics service did not answer in time; retryable. |
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Full statement" icon="file-invoice" href="/api/analytics/trader-statements">
+    The complete PMWAS §20 document, R1 through R8.
+  </Card>
+  <Card title="Reconciliation" icon="scale-balanced" href="/api/analytics/trader-reconciliation">
+    The R8 certificate on its own.
+  </Card>
+  <Card title="Trader profile" icon="user" href="/api/analytics/trader">
+    PnL for any wallet, computed or not.
+  </Card>
+</CardGroup>

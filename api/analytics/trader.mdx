@@ -1,154 +1,90 @@
 ---
-title: "GET /traders/{address}: Trader Profile Summary"
+title: "Trader profile"
 sidebarTitle: "/traders/{address}"
-api: "GET /trader-analytics/traders/{address}"
-description: "Wallet performance summary: PnL, volume, position counts, streaks, and identity fields."
+description: "A single wallet's performance summary: realized and unrealized PnL, volume, position counts, streaks, fee basis, and honest disclosure of activity the figures omit."
+icon: "user"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+Everything measured about one wallet in a single call: realized and unrealized PnL, volume, win rate, position counts, streaks and drawdown, with per-window rollups alongside the all-time figures. Fee basis, unbooked activity and capital recognition are each disclosed explicitly, so a number is never silently incomplete. When the wallet belongs to one of your own users the body also carries a `bravado_profile`.
 
+<Note>
+  For the equity curve over time use [`/traders/{address}/pnl`](/api/analytics/trader-pnl); for the live, integer-exact position list use [`/positions?wallet=…`](/api/analytics/positions).
+</Note>
 
-Returns the performance summary for a single wallet, including PnL, volume, position counts, streak data, and identity fields.
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/trader-analytics/traders/{address}
+https://partner-api.bravadotrade.com/trader-analytics
 ```
 
-### Path Parameters
+Sign with your **Data API credential** (`analytics.read`) using the standard four-field HMAC payload. See [Authentication](/authentication) and the drop-in [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-<ParamField path="address" type="string" required>
-  Polygon wallet address in `0x…` format. Case-insensitive.
-</ParamField>
+## Request
 
-### Query Parameters
-
-<ParamField query="window" default="all" type="string">
-  Rolling time window. Accepted values: `1h`, `4h`, `24h`, `7d`, `30d`, `90d`, `365d`, `all`.
-</ParamField>
-
-<ParamField query="basis" default="net" type="string">
-  `net` deducts fees from `realized_pnl` and `total_pnl`; `gross` adds fees back to report pre-fee figures **where the fees can be valued**. A `gross` request is declined, and `net` is served, for a wallet whose history holds any V1 share-denominated fee rows (those fees cannot be valued in USD, so a partial add-back would be wrong); the whole all-time add-back is declined, the V2 part included. Read the `basis` and `fees_basis` response fields to see what you actually got.
-</ParamField>
-
-<ParamField query="income" default="total" type="string">
-  `total` returns a single `income` aggregate; `detail` expands into `maker_rebate`, `reward_income`, and `liquidity_reward`; `none` omits income fields.
-</ParamField>
-
-### Response
-
-<ResponseField name="basis" type="string" required>
-  The fee basis the served `realized_pnl`, `overall_pnl` and `total_pnl` actually carry: `net`, `gross` or `unknown`. It equals your `basis` parameter except where the service declined or neutralized it: a `gross` request that was declined reads `net` (`fees_basis` `v1_fee_unvalued`, or `unavailable_sub_day` on a fee-net venue); a `net` request served gross (a 1h/4h/24h window with no sub-day fee source, `fees_basis` `unavailable_sub_day`) reads `gross`; predict.fun always reads `net` (`fees_basis` `engine_net`); `unknown` is served only while a recompute holds the engine (`fees_basis` `recompute_in_flight`). Always present.
-</ResponseField>
-
-<ResponseField name="fees_basis" type="string" required>
-  Which fees were deducted from, or added back to, `realized_pnl`: `all_time` (window `all`, the wallet's all-time fees deducted), `window_daily` (7d, 30d, 90d, 365d: the window's own fees deducted), `unavailable_sub_day` (1h, 4h, 24h: there is no fee source at that grain, so no fee adjustment is made and the figure keeps whatever fee state the rollup has; see `basis`), `none` (you asked for `gross` and nothing was deducted), `engine_net` (the engine's `realized_pnl` is already net of fees, so nothing was deducted here; always the value on predict.fun), `engine_gross` (you asked for `gross` and the fee was added back exactly), `v1_fee_unvalued` (you asked for `gross`, but the wallet has V1 share-denominated fee rows that cannot be valued in USD, so the add-back was declined and `net` is served), `recompute_in_flight` (a recompute holds the engine, so the fee subtraction was declined for every wallet; the raw engine figure is served and `basis` is `unknown`). Always present.
-</ResponseField>
-
-<ResponseField name="fees" type="string" required>
-  The wallet's **all-time** fee total as an exact decimal string, at every `window`. It is a separate line, never netted into the figures above by this field. `total_fees` is an alias with the same value. The fee for the window you asked about is `windows.<window>.fees_paid`.
-</ResponseField>
-
-<ResponseField name="fees_scope" type="string" required>
-  Always `all_time`: the time scope of `fees` and `total_fees`, whatever `window` you sent. Do not subtract a windowed `fees` from a windowed PnL; use `windows.<window>.fees_paid`.
-</ResponseField>
-
-<ResponseField name="active_positions" type="integer or null" required>
-  Count of open positions worth at least $1, or whose value is unknown. This is a **snapshot** from the open-state rollup, refreshed about every 25 minutes. A live [`GET /positions?wallet=...&status=open`](/api/analytics/positions) read re-marks every position per request, so the two can differ by trades and price moves since the snapshot. `null` when the wallet's on-chain balances have not been indexed (`open_value_source` is `unknown_book_unseeded`) or its book is quarantined.
-</ResponseField>
-
-<ResponseField name="reference_engine" type="object">
-  Present only for the 12 wallets in the PMWAS reference cohort, and only with `window=all`. It is the PMWAS reference engine's figure, shown for comparison. **It is not the served PnL**: `realized_pnl`, `total_pnl` and every other figure on this page come from the production engine for every wallet, cohort wallets included. The two engines are under reconciliation and disagree on most cohort wallets.
-  <Expandable title="properties">
-    <ResponseField name="total_pnl" type="string">Reference-engine total economic return in USDC, net of fees.</ResponseField>
-    <ResponseField name="realized_pnl" type="string">Reference-engine net realized PnL in USDC.</ResponseField>
-    <ResponseField name="batch_block" type="integer">Block of the reference batch the figures come from.</ResponseField>
-    <ResponseField name="source" type="string">Always `pmwas_reference`.</ResponseField>
-    <ResponseField name="status" type="string">Always `under_reconciliation`.</ResponseField>
-  </Expandable>
-</ResponseField>
-
-<ResponseField name="recognized_capital"  type="string" required>
-  USDC, exact 6-decimal string. Proceeds on shares whose cost basis is unknown, recognized as **capital** (PMWAS §7.7(b)): in-kind capital, **not** profit or loss, and never part of `realized_pnl`, `total_pnl` or any total. `"0.000000"` means nothing was recognized. `null` means unknown, never zero; see `recognized_capital_source`. Always present. All-time only: it equals the sum of `recognized_capital` over the wallet's rows in [`GET /positions`](/api/analytics/positions), and is `null` if any of those rows is `null`.
-</ResponseField>
-
-<ResponseField name="recognized_capital_source" type="string" required>
-  Why `recognized_capital` is what it is. `fifo_fills` when it is a figure. When it is `null`: `pre_convention` (part of the wallet's records predate the convention), `window_unsupported` (`window` is not `all`; windowed rollups carry no such figure, so it is never served as `0`), or `unavailable` (the read failed). Always present.
-</ResponseField>
-
-<ResponseField name="combo" type="object">
-  Present only when the wallet has Combos activity.
-
-  <Expandable title="Combo block fields">
-    <ResponseField name="realized_uusdc" type="string">
-      Realized PnL from Combos in micro-USDC.
-    </ResponseField>
-
-    <ResponseField name="unrealized_uusdc" type="string">
-      Unrealized PnL from open Combos in micro-USDC.
-    </ResponseField>
-
-    <ResponseField name="fees_uusdc" type="string">
-      Fees paid on Combos trades in micro-USDC.
-    </ResponseField>
-
-    <ResponseField name="quality" type="string">
-      Data quality indicator for Combos attribution.
-    </ResponseField>
-  </Expandable>
-</ResponseField>
-
-<ResponseField name="unbooked_activity" type="object" required>
-  Disclosure of activity the PnL and positions on this response do **not** include. Always present; never `null`, and never an empty object. Until Polymarket Protocol V2 Binary and NegRisk (module 1 and 2) fills are booked, every figure for a wallet that traded those markets omits those fills, and this block says how many.
-
-  <Expandable title="unbooked_activity fields">
-    <ResponseField name="status" type="string">
-      `unbooked`: fills exist that the figures omit (see `sources`). `none`: this wallet has no such fills. `unknown`: the source could not be read, so whether fills are omitted is unknown (this is never served as `none`). `not_applicable`: the venue has no such activity (predict.fun has no Protocol V2 modules), or the address is not a valid wallet.
-    </ResponseField>
-
-    <ResponseField name="sources" type="array">
-      Empty unless `status` is `unbooked`. Then one object: `source` (`pv2_module`), `modules` (`[1, 2]`), `fills` (fills omitted from the figures), `captured_fills` (all module 1/2 fills the wallet made as maker, booked or not), `binary_fills` and `negrisk_fills` (they split `captured_fills`, not `fills`), `first_ts` and `last_ts` (unix seconds of the earliest and latest omitted fill), and `reason`. `fills` can be lower than the true number of omitted fills, never higher: a fill counts as booked when the wallet has a buy or sell book entry in the same transaction (a transfer, convert or redeem entry does not count), so a `none` means no transaction with such a fill lacks one, not proof that every fill is booked.
-    </ResponseField>
-
-    <ResponseField name="reason" type="string">
-      Present only when `status` is `unknown` or `not_applicable`: why.
-    </ResponseField>
-
-    <ResponseField name="as_of" type="integer">
-      Unix seconds of the snapshot the answer was read from. Refreshed every five minutes; a fill newer than `as_of` may not be counted yet.
-    </ResponseField>
-  </Expandable>
-</ResponseField>
-
-### Venue semantics
-
-| Venue | `recognized_capital` / `recognized_capital_source` |
+| Method & path | Description |
 | --- | --- |
-| Polymarket (`/trader-analytics/traders/{address}`) | Read from the wallet's FIFO fills. `fifo_fills` once every one of the wallet's records carries the convention; `pre_convention` (`null`) until then. |
-| predict.fun (`/trader-analytics/predict/traders/{address}`) | The same read and the same shape. The predict.fun engine records no §7.7(b) recognition yet, so it is `null` with `pre_convention` until it does. |
+| `GET /traders/{address}` | Polymarket trader profile |
+| `GET /predict/traders/{address}` | The same profile over the predict.fun venue |
 
-| Field | Polymarket | predict.fun |
-| --- | --- | --- |
-| `basis` | `net`, `gross` or `unknown` (see the field) | Always `net`: the engine's realized PnL is already net of fees and `?basis=` is neutralized |
-| `fees_basis` | Any documented value | Always `engine_net` |
-| `fees`, `fees_scope` | All-time fee line, `all_time` | The same; informational only (not netted again) |
-| `reference_engine` | Cohort wallets only, `window=all` | Never present |
-| `active_positions` | Snapshot of the open-state rollup; `null` when unseeded or quarantined | Snapshot of the same rollup, from FIFO lots; never unseeded |
+## Parameters
 
-`unbooked_activity` on predict.fun is always present with `status` `not_applicable`: predict.fun has no Protocol V2 modules, so nothing is captured-but-unbooked there. On Polymarket the count clears by itself when module 1/2 fills are booked (`fills` falls to `0`, `status` to `none`).
+### Path
 
-### Example
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `address` | string | Yes | Wallet as `0x` + 40 hex. Case-insensitive; the `0x` prefix is optional. |
+
+### Query
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `window` | string | No | Rolling window: `1h`, `4h`, `24h`, `7d`, `30d`, `90d`, `365d`, `all`. Drives `windows.<window>` and the headline figures. |
+| `basis` | string | No | `net` deducts fees from `realized_pnl`/`total_pnl`; `gross` reports pre-fee figures **where the fees can be valued**. A `gross` request is declined (and `net` served) for a wallet holding any V1 share-denominated fee rows, which cannot be valued in USD. Read the `basis`/`fees_basis` response fields for what you actually got. |
+| `income` | string | No | `total` (default) returns one `income` aggregate; `detail` expands into `maker_rebate`, `reward_income`, `liquidity_reward`; `none` omits income. |
+
+## Request example
 
 <CodeGroup>
 
 ```bash cURL
-curl -G https://partner-api.bravadotrade.com/trader-analytics/traders/0x821dab0565ebf5b327f51db06223fdcfe01acf16 \
+curl -G "https://partner-api.bravadotrade.com/trader-analytics/traders/0x821dab0565ebf5b327f51db06223fdcfe01acf16" \
   -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
   -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
   -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
   -d window=all
 ```
 
-```json Response (a live call, window=all; the optional username field is omitted)
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const url = new URL(
+  "https://partner-api.bravadotrade.com/trader-analytics/traders/0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+);
+url.searchParams.set("window", "all");
+
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/trader-analytics/traders/0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+    params={"window": "all"},
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+Money fields are exact decimal **strings** — parse with an arbitrary-precision type, never a float. A value the engine cannot compute is `null`, never `0`.
+
+```json
 {
   "trader": "0x821dab0565ebf5b327f51db06223fdcfe01acf16",
   "window": "all",
@@ -158,6 +94,8 @@ curl -G https://partner-api.bravadotrade.com/trader-analytics/traders/0x821dab05
   "total_fees": "3039027.04537",
   "fees": "3039027.04537",
   "fees_basis": "engine_net",
+  "fees_scope": "all_time",
+  "basis": "net",
   "total_pnl": "2333807.199238",
   "income": "1728982.977600",
   "portfolio_value": "314726.73995",
@@ -177,16 +115,12 @@ curl -G https://partner-api.bravadotrade.com/trader-analytics/traders/0x821dab05
   "last_trade_ts": 1795691555,
   "volume": "329875627.043487",
   "unique_markets": 253614,
-  "wallet_creation_date": "2026-08-26",
   "unbooked_activity": {
     "status": "unbooked",
     "sources": [
       {
         "source": "pv2_module",
-        "modules": [
-          1,
-          2
-        ],
+        "modules": [1, 2],
         "fills": 1,
         "captured_fills": 1,
         "binary_fills": 1,
@@ -199,118 +133,106 @@ curl -G https://partner-api.bravadotrade.com/trader-analytics/traders/0x821dab05
     "as_of": 1795694073
   },
   "book_status": "ok",
-  "exchange_surplus": {
-    "status": "known",
-    "amount_uusdc": 0,
-    "amount": "0.000000",
-    "count": 0,
-    "classification": "income_outside_trading_pnl",
-    "in_realized_pnl": false,
-    "scope": "all_time",
-    "through_block": 97992135,
-    "coverage": "rule_v1: V1 taker-SELL sweeps and V2 differences visible as pUSD legs. NOT sized (absence is UNKNOWN, not 0): surplus swept through the V1 BUY-refund path and V2 maker-asset refund sweeps that leave no distinguishing leg",
-    "source": "pm_fill_cash_adjust.surplus_uusdc @ published generation (kernel migration 089)"
-  },
-  "third_party_fees": {
-    "status": "known",
-    "amount_uusdc": 0,
-    "amount": "0.000000",
-    "count": 0,
-    "classification": "expense_outside_trading_pnl",
-    "in_realized_pnl": false,
-    "scope": "all_time",
-    "through_block": 97991284,
-    "coverage": "registered collectors only (kernel/venue RedemptionFeeCollectors; the registry is NOT proven complete: a collector outside it is UNKNOWN, not 0). Fees the wallet paid to a collector inside its own tx, bound to its redemption/merge/split (anchor_kind NONE rows included); a collateral move to a wallet of the payer's OWN owner is not a fee and is never counted (PMWAS §10.8)",
-    "source": "pm_tx_third_party_fee.fee_uusdc @ published generation (kernel migration 088)"
-  },
   "windows": {
-    "1d": {
-      "realized_pnl": "78611.013540",
-      "roi": "0.011445",
-      "profit_factor": "1.072095",
-      "avg_buy_price": "0.468455",
-      "avg_sell_price": null,
-      "entry_edge": null,
-      "positions_closed": 3768,
-      "wins": 1687,
-      "losses": 2081,
-      "win_rate": "0.4477",
-      "volume": "6868035.694474",
-      "trades": 50821,
-      "fees_paid": "49669.188400",
-      "fees_paid_source": "pm_wallet_fees_daily",
-      "fees_paid_exchange_scope": "ctf_v2"
-    },
-    "7d": {
-      "realized_pnl": "365925.654050",
-      "roi": "0.008193",
-      "profit_factor": "1.051587",
-      "avg_buy_price": "0.487397",
-      "avg_sell_price": null,
-      "entry_edge": null,
-      "positions_closed": 26063,
-      "wins": 12079,
-      "losses": 13984,
-      "win_rate": "0.4635",
-      "volume": "44662732.039844",
-      "trades": 339362,
-      "fees_paid": "286676.665690",
-      "fees_paid_source": "pm_wallet_fees_daily",
-      "fees_paid_exchange_scope": "ctf_v2"
-    },
-    "30d": {
-      "realized_pnl": "799599.593063",
-      "roi": "0.006150",
-      "profit_factor": "1.030806",
-      "avg_buy_price": "0.486440",
-      "avg_sell_price": null,
-      "entry_edge": null,
-      "positions_closed": 97023,
-      "wins": 48059,
-      "losses": 48964,
-      "win_rate": "0.4953",
-      "volume": "130012060.856876",
-      "trades": 1156232,
-      "fees_paid": "1043124.250610",
-      "fees_paid_source": "pm_wallet_fees_daily",
-      "fees_paid_exchange_scope": "ctf_v2"
-    },
     "all_time": {
       "realized_pnl": "1524298.603516",
       "roi": "0.005995",
       "profit_factor": "1.027562",
-      "avg_buy_price": "0.510303",
-      "avg_sell_price": null,
-      "entry_edge": null,
-      "positions_closed": 252530,
-      "wins": 132409,
-      "losses": 120121,
       "win_rate": "0.5243",
       "volume": "329875627.043487",
       "trades": 2916953,
       "fees_paid": "3039027.045370",
       "fees_paid_source": "pm_wallet_fees",
-      "fees_paid_exchange_scope": "ctf_v2",
-      "max_loss_streak": 4,
-      "max_loss_streak_unit": "active_days"
+      "fees_paid_exchange_scope": "ctf_v2"
     }
   },
   "recognized_capital": null,
   "recognized_capital_source": "pre_convention",
-  "style": {
-    "is_whale": false,
-    "is_market_maker": true,
-    "is_active_trader": true,
-    "is_buy_and_hold": false,
-    "is_degen": false,
-    "is_high_conviction": false,
-    "is_contrarian": false,
-    "is_value_hunter": false,
-    "primary_style": "market_maker"
-  },
+  "style": { "is_market_maker": true, "primary_style": "market_maker" },
   "computed_at": 1794297741,
   "style_source": "style_rollup"
 }
 ```
 
-</CodeGroup>
+### Response fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `trader` | string | The wallet, normalised to lowercase `0x`. |
+| `window` | string | Echo of the applied window. |
+| `realized_pnl` / `overall_pnl` / `total_pnl` | string | Core PnL figures, carrying the fee basis reported in `basis`. |
+| `unrealized_pnl` | string | Mark-to-market of open positions, minus cost. |
+| `basis` | string | The fee basis the served PnL actually carries: `net`, `gross` or `unknown`. Equals your `basis` except where the service declined it — a declined `gross` reads `net` (see `fees_basis` `v1_fee_unvalued` / `unavailable_sub_day`); a 1h/4h/24h window with no sub-day fee source served gross reads `gross`; predict.fun always reads `net`; `unknown` only while a recompute holds the engine. Always present. |
+| `fees_basis` | string | Which fees were deducted or added back: `all_time`, `window_daily`, `unavailable_sub_day`, `none`, `engine_net`, `engine_gross`, `v1_fee_unvalued`, `recompute_in_flight`. Always present. |
+| `fees` / `total_fees` | string | The wallet's **all-time** fee total (aliases), a separate line never netted into the figures above by this field. A window's own fee is `windows.<window>.fees_paid`. |
+| `fees_scope` | string | Always `all_time`: the scope of `fees`/`total_fees`, whatever `window` you sent. Don't subtract a windowed `fees` from a windowed PnL. |
+| `income` | string | Non-trade income (rewards/rebates); shape depends on the `income` parameter. |
+| `volume` | string | USDC notional traded in the window. |
+| `active_positions` | integer \| null | Open positions worth ≥ $1 or of unknown value — a **snapshot** of the open-state rollup, refreshed ≈ every 25 min, so it can differ from a live [`/positions`](/api/analytics/positions) read. `null` when balances are unindexed (`open_value_source` `unknown_book_unseeded`) or the book is quarantined. |
+| `total_positions` / `total_trades` / `total_wins` / `total_losses` / `unique_markets` | integer | All-time counts. |
+| `win_rate` | string | Fraction of closed positions with positive realized PnL, `"0"`–`"1"`. |
+| `biggest_win` / `biggest_loss` / `max_drawdown` / `portfolio_peak` | string | All-time extremes, always all-time regardless of `window`. |
+| `avg_hold_seconds` / `best_winning_streak` / `first_seen_ts` / `last_trade_ts` / `computed_at` | integer | Hold time, streak, and Unix-second timestamps. |
+| `portfolio_value` | string | Current portfolio value. |
+| `windows` | object | Per-window rollups keyed by `1d`/`7d`/`30d`/`all_time`, each with `realized_pnl`, `roi`, `profit_factor`, `win_rate`, `volume`, `trades`, `fees_paid`, `fees_paid_source`, `fees_paid_exchange_scope`. Use `windows.<window>.fees_paid` for a window's own fee. |
+| `recognized_capital` | string \| null | USDC (PMWAS §7.7(b)): proceeds on shares of unknown cost, recognized as **capital** — never profit or loss, never in any PnL total. `"0.000000"` = nothing recognized; `null` = unknown (see `recognized_capital_source`). All-time only. |
+| `recognized_capital_source` | string | `fifo_fills` when a figure; `pre_convention` / `window_unsupported` / `unavailable` when `null`. Always present. |
+| `unbooked_activity` | object | Disclosure of activity the figures **omit** — always present, never `null`. See below. |
+| `reference_engine` | object | Present only for the PMWAS reference-cohort wallets, `window=all` only. A comparison figure under reconciliation — **not** the served PnL. Fields: `total_pnl`, `realized_pnl`, `batch_block`, `source` (`pmwas_reference`), `status` (`under_reconciliation`). |
+| `combo` | object | Present only with Combos activity: `realized_uusdc`, `unrealized_uusdc`, `fees_uusdc`, `quality` (all micro-USDC). |
+| `exchange_surplus` / `third_party_fees` | object | Income/expense **outside** trading PnL (`in_realized_pnl: false`): `status`, `amount_uusdc`, `amount`, `count`, `classification`, `scope`, `through_block`, `coverage`, `source`. Read `coverage` before treating a `0` as complete; an unknown amount is `null`, never `0`. |
+| `book_status` | string | `ok`, or `quarantined` when the book stopped at an unbookable leg. |
+| `style` / `style_source` | object / string | Trading-style flags and `primary_style`, and where they were read from. |
+
+### `unbooked_activity`
+
+Until Polymarket Protocol V2 Binary and NegRisk (module 1 and 2) fills are booked, every figure for a wallet that traded those markets omits those fills, and this block says how many.
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `status` | string | `unbooked` (fills exist that the figures omit), `none` (no such fills), `unknown` (source unreadable — never served as `none`), `not_applicable` (venue has no such activity, e.g. predict.fun, or the address is not a valid wallet). |
+| `sources` | array | Empty unless `status` is `unbooked`. Then one object: `source` (`pv2_module`), `modules` (`[1, 2]`), `fills` (fills omitted), `captured_fills` (all module 1/2 maker fills, booked or not), `binary_fills` / `negrisk_fills` (split of `captured_fills`), `first_ts` / `last_ts`, `reason`. `fills` can under-count, never over-count. |
+| `reason` | string | Present when `status` is `unknown`/`not_applicable`: why. |
+| `as_of` | integer | Unix seconds of the snapshot (refreshed ≈ every 5 min). |
+
+### Venue semantics
+
+| Field | Polymarket | predict.fun |
+| --- | --- | --- |
+| `basis` | `net`, `gross` or `unknown` (see field) | Always `net` — engine realized PnL is already fee-net, `?basis=` neutralized |
+| `fees_basis` | Any documented value | Always `engine_net` |
+| `fees`, `fees_scope` | All-time fee line, `all_time` | The same; informational only |
+| `reference_engine` | Cohort wallets only, `window=all` | Never present |
+| `active_positions` | Snapshot; `null` when unseeded/quarantined | Snapshot from FIFO lots; never unseeded |
+| `recognized_capital` | FIFO fills; `pre_convention` until every record carries the convention | Same shape; `null`/`pre_convention` until the engine records §7.7(b) |
+| `unbooked_activity` | Count clears itself as module 1/2 fills book | Always `not_applicable` (no Protocol V2 modules) |
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | — | Invalid `address`, `window`, `basis` or `income`. |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached — see `upgrade_url`. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled. |
+| 404 | — | The wallet has no recorded activity. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 503 | — | Data not yet available for this wallet; retry shortly. |
+| 504 | `UPSTREAM_TIMEOUT` | Upstream did not answer in time; retryable. |
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="PnL time series" icon="chart-line" href="/api/analytics/trader-pnl">
+    The wallet's gap-free equity curve for charting.
+  </Card>
+  <Card title="Live positions" icon="table-list" href="/api/analytics/positions">
+    Integer-exact open positions with live marks.
+  </Card>
+  <Card title="Trade log" icon="list" href="/api/analytics/trader-trades">
+    Every fill, settlement and transfer for the wallet.
+  </Card>
+  <Card title="Tax report" icon="file-invoice-dollar" href="/api/analytics/trader-tax-report">
+    Per-year realized gains and income.
+  </Card>
+</CardGroup>

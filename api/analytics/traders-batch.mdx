@@ -1,90 +1,168 @@
 ---
-title: "GET /traders/batch: Screen Several Traders"
+title: "Screen traders in batch"
 sidebarTitle: "/traders/batch"
-api: "GET /trader-analytics/traders/batch"
-description: "Headline performance for up to 50 wallets in one request, with explicit unknown provenance."
+description: "Headline performance for up to 50 wallets in one request — realized PnL, volume, decided markets and win rate — with unknowns disclosed, never served as zero."
+icon: "users"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+Screen a holder list before you open wallets one at a time. Returns headline performance for up to 50 addresses in a single call: all-time realized PnL, volume, decided markets, win rate and the market-maker flag. Addresses with no indexed activity come back with `found: false` rather than being dropped, and a wallet whose exact PnL could not be read within the service budget is disclosed as `unknown` with the figure omitted — never summed as `0`.
 
-Returns headline performance for up to 50 wallets in one call, so you can screen a holder list before you open individual wallets with [`/traders/{address}`](/api/analytics/trader). At least 20 addresses per call are always accepted.
+<Note>
+  This is a screening view: realized PnL is all-time and settled, and excludes open positions. For a wallet's full detail, open [`/traders/{address}`](/api/analytics/trader).
+</Note>
+
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/trader-analytics/traders/batch
+https://partner-api.bravadotrade.com/trader-analytics
 ```
 
-### Query Parameters
+Sign with your **Data API credential** (`analytics.read`); the HMAC contract is the same four-field payload as the rest of the Partner API. See [Authentication](/authentication) and the drop-in [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-<ParamField query="addresses" type="string" required>
-  Comma-separated wallet addresses, at most 50. The `0x` prefix is optional. Duplicates are collapsed and request order is kept.
-</ParamField>
+## Request
 
-### Response
+| Method & path | Description |
+| --- | --- |
+| `GET /traders/batch` | Screen several Polymarket wallets at once |
+| `GET /predict/traders/batch` | The same contract over the predict.fun venue |
 
-<ResponseField name="requested" type="integer" required>
-  Number of distinct addresses requested.
-</ResponseField>
+## Parameters
 
-<ResponseField name="found" type="integer" required>
-  Number of addresses with indexed activity.
-</ResponseField>
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `addresses` | string | Yes | Comma-separated wallet addresses, at most 50. `0x` prefix optional. Duplicates are collapsed and request order is kept. |
 
-<ResponseField name="traders" type="array" required>
-  One row per distinct address, in request order. Row fields are listed under [Trader fields](#trader-fields).
-</ResponseField>
+## Request example
 
-<ResponseField name="not_found" type="array" required>
-  Addresses with no indexed activity and a provably empty ledger. An empty array when every address was found.
-</ResponseField>
+<CodeGroup>
 
-<ResponseField name="unresolved" type="array" required>
-  Addresses that are neither found nor provably empty: the service had no score row for them and could not read their ledger within budget. Treat them as unknown, not as "no data". An empty array when there are none.
-</ResponseField>
+```bash cURL
+curl -G "https://partner-api.bravadotrade.com/trader-analytics/traders/batch" \
+  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
+  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
+  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
+  --data-urlencode "addresses=0x821dab0565ebf5b327f51db06223fdcfe01acf16,0x2c335066fe58fe9237c3d3dc7b275c2a034a0563"
+```
 
-<ResponseField name="note" type="string" required>
-  A fixed caveat: this is a screening view, realized PnL is all-time and settled, and it excludes open positions.
-</ResponseField>
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
 
-#### Trader fields
+const url = new URL("https://partner-api.bravadotrade.com/trader-analytics/traders/batch");
+url.searchParams.set(
+  "addresses",
+  "0x821dab0565ebf5b327f51db06223fdcfe01acf16,0x2c335066fe58fe9237c3d3dc7b275c2a034a0563",
+);
 
-A row for a wallet with `found: false` carries only `trader`, `found` and `is_mm_bot`.
+const res = await bravadoFetch(url.toString());
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
 
-| Field | Type | Meaning |
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/trader-analytics/traders/batch",
+    params={"addresses": "0x821dab0565ebf5b327f51db06223fdcfe01acf16,0x2c335066fe58fe9237c3d3dc7b275c2a034a0563"},
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+```json
+{
+  "requested": 2,
+  "found": 1,
+  "traders": [
+    {
+      "trader": "0x821dab0565ebf5b327f51db06223fdcfe01acf16",
+      "found": true,
+      "realized_pnl": "2375244.977650",
+      "realized_pnl_status": "known",
+      "volume_usdc": "329875627.043487",
+      "trades": 2916953,
+      "markets_traded": 253614,
+      "markets_won": 132409,
+      "markets_lost": 120121,
+      "decided_markets": 252530,
+      "win_rate": "0.5243",
+      "is_mm_bot": true,
+      "computed_at": 1794297741
+    },
+    {
+      "trader": "0x2c335066fe58fe9237c3d3dc7b275c2a034a0563",
+      "found": false,
+      "is_mm_bot": false
+    }
+  ],
+  "not_found": ["0x2c335066fe58fe9237c3d3dc7b275c2a034a0563"],
+  "unresolved": [],
+  "note": "Screening view: realized PnL is all-time and settled, and excludes open positions."
+}
+```
+
+### Response fields
+
+Money fields are exact decimal **strings** — parse with an arbitrary-precision type, never a float. An unknown PnL omits its field; it is never `0`.
+
+| Field | Type | Description |
 | --- | --- | --- |
-| `trader` | string | Wallet address. |
-| `found` | boolean | `false` when the wallet has no indexed activity. Such wallets are returned, not dropped, and listed under `not_found`. |
-| `realized_pnl` | string | All-time settled realized PnL, from the per-fill ledger (the same figure as [`/traders/{address}`](/api/analytics/trader)). **Omitted when `realized_pnl_status` is `unknown`. It is never `0` in that case.** |
-| `realized_pnl_status` | string | `known` or `unknown`. `unknown` means the exact realized PnL could not be read within the service's read budget for this wallet, usually because it has a very large history. |
-| `realized_pnl_unknown_reason` | string | Present only when `realized_pnl_status` is `unknown`. Currently `read_cap_exceeded`. Request the wallet alone from [`/traders/{address}/pnl`](/api/analytics/trader-pnl) to get its figure. |
-| `volume_usdc` | string | All-time volume, a decimal string. |
-| `trades` | integer | Trade count. |
-| `markets_traded` | integer | Markets traded. |
-| `markets_won` | integer | Number of markets won. |
-| `markets_lost` | integer | Number of markets lost. |
-| `decided_markets` | integer | `markets_won + markets_lost`, the denominator behind `win_rate`. |
-| `win_rate` | string | Won divided by decided markets, a decimal string. |
-| `is_mm_bot` | boolean | Market-maker flag. |
-| `windows` | object | The profile windows (`1d`, `7d`, `30d` and all-time), as on [`/traders/{address}`](/api/analytics/trader). |
-| `style` | object | Trading-style flags, and `primary_style`. |
-| `style_source` | string | Where `style` was read from. |
-| `computed_at` | integer | Unix timestamp, in seconds, of the score computation behind the row. |
+| `requested` | integer | Distinct addresses requested. |
+| `found` | integer | Addresses with indexed activity. |
+| `traders` | array | One row per distinct address, in request order. |
+| `not_found` | array | Addresses with no indexed activity and a provably empty ledger. |
+| `unresolved` | array | Addresses neither found nor provably empty — no score row and the ledger could not be read within budget. Treat as unknown, not "no data". |
+| `note` | string | Fixed screening caveat. |
+| `traders[].trader` | string | Wallet address. |
+| `traders[].found` | boolean | `false` when the wallet has no indexed activity. Such a row carries only `trader`, `found` and `is_mm_bot`. |
+| `traders[].realized_pnl` | string | All-time settled realized PnL. **Omitted** when `realized_pnl_status` is `unknown` — never `0`. |
+| `traders[].realized_pnl_status` | string | `known` or `unknown`. `unknown`: the exact PnL could not be read within budget (usually a very large history). |
+| `traders[].realized_pnl_unknown_reason` | string | Present only when `unknown`; currently `read_cap_exceeded`. Query the wallet alone via [`/traders/{address}/pnl`](/api/analytics/trader-pnl) for its figure. |
+| `traders[].volume_usdc` | string | All-time volume. |
+| `traders[].trades` | integer | Trade count. |
+| `traders[].markets_traded` | integer | Markets traded. |
+| `traders[].markets_won` / `.markets_lost` | integer | Markets won / lost. |
+| `traders[].decided_markets` | integer | `markets_won + markets_lost`, the `win_rate` denominator. |
+| `traders[].win_rate` | string | Won over decided markets. |
+| `traders[].is_mm_bot` | boolean | Market-maker flag. |
+| `traders[].windows` | object | Profile windows (`1d`, `7d`, `30d`, all-time), as on [`/traders/{address}`](/api/analytics/trader). |
+| `traders[].style` | object | Trading-style flags and `primary_style`. |
+| `traders[].style_source` | string | Where `style` was read from. |
+| `traders[].computed_at` | integer | Unix seconds of the score computation behind the row. |
+| `traders[].bravado_profile` | object | Present only for your own users: your `display_name` / `bio` for the wallet. |
 
-**Unknown is not zero.** A wallet with `realized_pnl_status: "unknown"` has no `realized_pnl` field. Do not sum it as `0`.
-
-**Venues.** The same contract is served for predict.fun at `/trader-analytics/predict/traders/batch`.
+<Warning>
+  **Unknown is not zero.** A wallet with `realized_pnl_status: "unknown"` has no `realized_pnl` field. Do not sum it as `0` when aggregating a list.
+</Warning>
 
 ## Errors
 
 | Status | Code | Meaning |
 | --- | --- | --- |
-| `400` | none | `addresses` is missing, empty, has more than 50 entries, or contains an invalid address. The body is `{"error": "..."}` without a `code`. |
+| 400 | — | `addresses` is missing, empty, over 50 entries, or contains an invalid address. Body is `{"error": "..."}` without a `code`. |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled. |
+| 429 | `RATE_LIMITED` | Per-key analytics rate bucket exceeded — honour `Retry-After`. |
+| 504 | `UPSTREAM_TIMEOUT` | The analytics service did not answer in time; retryable. |
 
-### Example
+## Related
 
-```bash cURL
-curl -G https://partner-api.bravadotrade.com/trader-analytics/traders/batch \
-  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
-  -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
-  -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>" \
-  -d addresses=0xabc...,0xdef...
-```
+<CardGroup cols={2}>
+  <Card title="Trader profile" icon="user" href="/api/analytics/trader">
+    Full detail for any one of the screened wallets.
+  </Card>
+  <Card title="PnL leaderboard" icon="ranking-star" href="/api/analytics/leaderboard">
+    Discover wallets to screen.
+  </Card>
+  <Card title="Cumulative PnL" icon="chart-line" href="/api/analytics/trader-pnl">
+    Resolve an `unknown` wallet's PnL one at a time.
+  </Card>
+  <Card title="API credits" icon="coins" href="/api-credits">
+    How calls are metered and priced.
+  </Card>
+</CardGroup>

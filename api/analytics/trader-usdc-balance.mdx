@@ -1,45 +1,112 @@
 ---
-title: "GET /traders/{address}/usdc-balance: On-Chain USDC Balance"
+title: "USDC balance"
 sidebarTitle: "/traders/{address}/usdc-balance"
-api: "GET /trader-analytics/traders/{address}/usdc-balance"
-description: "Current on-chain USDC collateral balance for a Polygon wallet."
+description: "A wallet's current on-chain USDC collateral balance on Polygon, in raw micro-units and display USDC."
+icon: "wallet"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+Returns a wallet's current on-chain USDC collateral balance on Polygon — the un-deployed cash sitting in the wallet, separate from any value tied up in open positions. The balance comes back both as the raw ERC-20 integer and as a display-USDC decimal string.
 
-
-Returns the wallet's current on-chain USDC collateral balance on Polygon.
+## Base & authentication
 
 ```text
-GET https://partner-api.bravadotrade.com/trader-analytics/traders/{address}/usdc-balance
+https://partner-api.bravadotrade.com/trader-analytics
 ```
 
-### Path Parameters
+Sign with your **Data API credential** (`analytics.read`); the HMAC contract is the standard four-field payload. See [Authentication](/authentication) and the [signing helpers](/authentication-examples). Each call costs **1 credit**.
 
-### Response
+## Request
 
-     
+| Method & path | Description |
+| --- | --- |
+| `GET /traders/{address}/usdc-balance` | Polymarket collateral balance |
+| `GET /predict/traders/{address}/usdc-balance` | The predict.fun venue (where supported; disabled types pass through the upstream's "not available for this venue" body) |
 
-### Example
+## Parameters
+
+### Path
+
+| Parameter | Type | Required | Description |
+| --- | --- | --- | --- |
+| `address` | string | Yes | Wallet as `0x` + 40 hex. Case-insensitive; the `0x` prefix is optional. |
+
+No query parameters.
+
+## Request example
 
 <CodeGroup>
 
 ```bash cURL
-curl https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../usdc-balance \
+curl "https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../usdc-balance" \
   -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
   -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
   -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>"
 ```
 
-```json Response
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs";
+
+const res = await bravadoFetch(
+  "https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../usdc-balance",
+);
+if (!res.ok) throw new Error(`HTTP ${res.status}`);
+console.log(await res.json());
+```
+
+```python Python
+from bravado_auth import session as http
+
+res = http.get(
+    "https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc.../usdc-balance",
+)
+res.raise_for_status()
+print(res.json())
+```
+
+</CodeGroup>
+
+## Response
+
+```json
 {
   "address": "0xabc...",
   "balance": "4200000000",
   "balance_usdc": "4200.000000",
-  "fetched_at": "2025-01-15T12:00:00Z",
+  "fetched_at": "2026-01-15T12:00:00Z",
   "token_contract": "0x2791bca1f2de4661ed88a30c99a7a9449aa84174",
   "token_symbol": "USDC"
 }
 ```
 
-</CodeGroup>
+### Response fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `address` | string | The wallet, lowercase `0x`. |
+| `balance` | string | Raw ERC-20 balance in micro-units (6 decimals). Divide by `1,000,000` for display USDC. |
+| `balance_usdc` | string | The same balance as a display-USDC decimal string. |
+| `fetched_at` | string | RFC 3339 UTC time the on-chain balance was read. |
+| `token_contract` | string | The collateral token's contract address on Polygon. |
+| `token_symbol` | string | Collateral token symbol, e.g. `USDC`. |
+
+## Errors
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | — | `address` is not a valid wallet. |
+| 401 | `INVALID_KEY`, `INVALID_SIGNATURE`, `MISSING_AUTH_HEADERS`, `STALE_TIMESTAMP` | Missing or invalid HMAC credentials. |
+| 402 | `CREDIT_LIMIT_REACHED` | Monthly credit ceiling reached. |
+| 403 | `INSUFFICIENT_SCOPE`, `VENUE_NOT_ENABLED` | Key lacks `analytics.read`, or the venue is not enabled. |
+| 429 | `RATE_LIMITED` | Analytics rate bucket exceeded — honour `Retry-After`. |
+| 504 | `UPSTREAM_TIMEOUT` | The analytics service did not answer in time; retryable. |
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Positions" icon="layer-group" href="/api/analytics/trader-positions">
+    What the wallet holds, beyond its cash balance.
+  </Card>
+  <Card title="Trader profile" icon="user" href="/api/analytics/trader">
+    Portfolio value, PnL and streaks for the wallet.
+  </Card>
+</CardGroup>
