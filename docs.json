@@ -7,6 +7,15 @@
     "light": "#27d79f",
     "dark": "#27d79f"
   },
+  "fonts": {
+    "heading": {
+      "family": "Host Grotesk",
+      "weight": 600
+    },
+    "body": {
+      "family": "Inter"
+    }
+  },
   "css": "/custom.css",
   "icons": {
     "library": "lucide"
@@ -36,6 +45,11 @@
           {
             "group": "Supported venues",
             "pages": [
+              {
+                "type": "link",
+                "title": "Kalshi",
+                "href": "https://docs.bravadotrade.com/kalshi/overview"
+              },
               "markets/overview",
               "markets/polymarket/overview",
               "markets/predict-fun/overview"
