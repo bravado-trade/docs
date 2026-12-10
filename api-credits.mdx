@@ -1,80 +1,80 @@
 ---
 title: "API Credits"
-sidebarTitle: "API Credits"
-description: "Usage on Bravado's pricing plans is measured in API Credits. Credit cost varies by product and transport."
-icon:
-  name: "coins"
-  library: "lucide"
+sidebarTitle: "API credits"
+description: "How Bravado meters usage: one credit per call, a per-key rate bucket, a credit ceiling, and byte-metered bulk export. Clear pricing by product and transport."
+icon: "coins"
 ---
 
-Usage on our pricing plans is measured in **API Credits**. Credit cost varies by product and transport. Public Market Data WebSocket routes do not consume API credits. Authenticated order-book and trade streams use the byte-based model below for organisations enrolled in WebSocket billing. The **Trade API** and **Copytrade API** retain their existing pricing.
+Usage is measured in **API credits**. The model is deliberately simple: most reads cost **one credit
+per call**, bulk data is metered **per byte** on delivery, and every key draws against a shared
+**credit ceiling**. Two limits gate every request — the per-key **rate bucket** (requests per
+window) and the organisation's **credit ceiling** (total spend).
+
+## The model
+
+| Mechanism | What it does |
+| --- | --- |
+| **1 credit / call** | A standard Data API read costs one credit, regardless of how many records it returns. |
+| **Rate bucket** | Each key has an `analytics` rate bucket. Exceed it and the request is throttled — `429`, respect `Retry-After`. |
+| **Credit ceiling** | Calls draw against the organisation's included allowance. When it is exhausted the request is refused with **`402`** until the allowance resets or you upgrade. |
+| **Byte-metered bulk** | [Bulk Parquet exports](/kalshi/bulk-export) add a per-byte charge on delivery, priced by dataset class. |
 
 ## Credit cost by product
 
-| Product | Transport | API credits |
+| Product | Transport | Cost |
 | --- | --- | --- |
-| Public Market Data | WSS `/market` | No API credits |
-| Authenticated order books | WSS `/partner` | 1 credit per 100,000 bytes for enrolled organisations |
-| Authenticated Polymarket trades | WSS `/partner/trades` | 1 credit per 100,000 bytes for enrolled organisations |
-| Data API | HTTP | 1 credit / request |
-| Combos Data API | HTTP | 1 credit / request |
-| Perps data queries | HTTP | 1 credit / successful response |
-| Authenticated Polymarket combo trades | WSS `/partner/combos` | 1 credit per 100,000 bytes for enrolled organisations |
+| Data API (wallet analytics) | HTTP | 1 credit / request |
+| Combos Data | HTTP | 1 credit / request |
+| UMA resolution (REST) | HTTP | 1 credit / successful response |
+| Historical order-book depth | HTTP | 1 credit / request |
+| Discovery, estimates and samples | HTTP | 1 credit / request, no bytes |
+| Live order books & trades (authenticated) | WSS `/partner` | 1 credit / 100,000 payload bytes (enrolled orgs) |
+| UMA lifecycle stream | WSS `/uma/ws` | 0.75 credit / delivered message |
+| Public market feeds | WSS `/market` | No API credits |
 | MCP Server | HTTP | 10 credits / request |
-| Trade API | HTTP | No API credits |
-| Copytrade API | HTTP | No API credits |
-| UMA resolution queries | HTTP | 1 credit / successful response |
-| UMA lifecycle stream | WSS `/uma/ws` | 0.75 credit / delivered data message under unified billing |
 
 <Note>
-  **MCP requests carry a 10× multiplier.** Every call to the [MCP Server](/products/mcp-server) costs **10 API credits**, ten times a Data API request, reflecting the heavier analytics each MCP tool runs. The `run_sql` query budget is metered separately, by bytes scanned; see [MCP rate limits](/products/mcp-server#rate-limits).
+  **MCP requests carry a 10× multiplier.** Every call to the [MCP Server](/products/mcp-server) costs
+  **10 credits**, reflecting the heavier analytics each tool runs. The `run_sql` query budget is
+  metered separately, by bytes scanned.
 </Note>
+
+## Bulk export: per byte
+
+A standard read is one credit. A [bulk Parquet export](/kalshi/bulk-export) can return gigabytes, so
+it is priced per byte on delivery, by dataset class:
+
+| Dataset class | Price |
+| --- | --- |
+| L2 depth (`book_l2`) | **250 credits / GiB** |
+| L3 tape (`tape_l3`) | **1,250 credits / GiB** |
+
+Discovery, estimates and samples are free of byte charges (1 credit each). The **estimate step
+returns the exact cost for your scope before you download**, so a bulk export never exceeds what you
+approved.
 
 ## Authenticated WebSocket credits
 
-The authenticated routes are `/stream/polymarket/partner` and
-`/stream/predictfun/partner`, plus `/stream/polymarket/partner/trades` and `/stream/polymarket/partner/combos`. Use a key with `stream.read` and sign the connection
-with [HMAC](/authentication).
+The authenticated routes — `/stream/{venue}/partner` and `/stream/polymarket/partner/trades` — meter
+**1 credit per 100,000 uncompressed UTF-8 payload bytes** for enrolled organisations. For example,
+9,414 bytes consume 0.09414 credit. Fractions accumulate across your keys and connections; messages
+are not rounded up individually. Pings, acknowledgements, error frames and idle time consume nothing;
+a fresh snapshot on reconnect counts as a new delivery.
 
-Snapshots, order-book updates and authenticated trade frames consume **1 credit per 100,000 uncompressed
-UTF-8 payload bytes**. For example, 9,414 bytes consume 0.09414 credit. Fractions
-accumulate across your organisation's keys and connections; messages are not
-rounded up individually. Pings, acknowledgements, error messages and idle time
-consume no credits. A new snapshot requested when reconnecting counts as a new
-delivery.
-
-Your Console's **Billing** and **Usage** pages include this consumption.
-Reservations for deliveries awaiting confirmation appear separately from used
-credits. The included allowance is shared with your other metered API products.
-
-This rollout uses the included allowance for WebSocket delivery. When it runs out,
-the stream sends `CREDIT_LIMIT_REACHED` and closes with code `1008`. Upgrade your
-plan or wait for the allowance to reset before reconnecting. Automatic WebSocket
-overage spending is not enabled by this rollout.
-
-Metering starts prospectively when your organisation is enrolled. Previous
-traffic is not back-billed. Public `/market` streams, UMA and Mempool Fills are
-separate services and do not inherit this order-book byte rate.
+When the allowance runs out the stream sends `CREDIT_LIMIT_REACHED` and closes with code `1008`.
+Metering is prospective from enrolment — previous traffic is not back-billed — and public `/market`
+streams are a separate service that does not inherit this rate.
 
 ## UMA stream credits
 
-Under unified billing, each delivered UMA data message costs **0.75 API credit**,
-regardless of payload size. For example, 20 delivered messages cost 15 credits.
-Heartbeats, error frames, connection setup, ticket issuance and idle time are
-not charged. A successful UMA REST query costs **1 credit per response**, not
-one credit per record in the response.
-
-Pending and confirmed updates are separate messages. Filtering or deduplicating
-messages in your application does not change the messages already delivered to
-your connection. Multiple connections are metered separately.
-
-The message rate applies prospectively from 7 October 2026 to organisations with
-active unified billing. Existing historical charges and legacy contracts are
-unchanged. Monthly cost depends on delivered volume and your plan's included
-credits; it is not a fixed monthly fee for listening.
+Each delivered UMA data message costs **0.75 credit**, regardless of payload size; 20 messages cost
+15 credits. Heartbeats, error frames, connection setup, ticket issuance and idle time are not
+charged. Pending and confirmed updates are separate messages, and filtering them in your application
+does not change what was already delivered. A successful UMA REST query costs **1 credit per
+response**, not one per record.
 
 ## Related
 
-- [MCP Server](/products/mcp-server)
 - [Rate limits](/reference/rate-limits)
 - [Authentication](/authentication)
+- [MCP Server](/products/mcp-server)

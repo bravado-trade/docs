@@ -1,86 +1,90 @@
 ---
-title: "Supported Prediction Markets"
+title: "Supported markets"
 sidebarTitle: "Overview"
-description: "Bravado provides a single API surface across multiple prediction markets. Compare venue coverage and which Bravado products are available on each."
-icon:
-  name: "globe"
-  library: "lucide"
+description: "One data layer across Polymarket, Kalshi and Predict.fun. Compare what Bravado serves on each venue — live feeds, historical depth, wallet analytics and resolution."
+icon: "globe"
 ---
 
-A prediction market lets people trade on the outcome of a future event. Each possible outcome is a token that settles at \$1 if it happens and \$0 if it does not, so the live price doubles as the market's implied probability, a share trading at `0.62` means the market collectively puts the outcome at about 62%.
+A prediction market lets people trade on the outcome of a future event. Each outcome is a token that
+settles at \$1 if it happens and \$0 if it does not, so a live price reads as the market's implied
+probability — a share at `0.62` means the market collectively puts the outcome at about 62%.
 
-Bravado connects to these venues so you integrate once instead of per-venue. Product and feature coverage differ by venue; use the table below to choose the relevant API.
+Bravado serves data across these venues so you integrate once instead of per venue. What's available
+differs by venue; use the matrix below to choose.
 
-<CardGroup cols={2}>
+<CardGroup cols={3}>
   <Card title="Polymarket" icon="/logo/polymarket.png" href="/markets/polymarket/overview">
-    The largest prediction market by volume, running on Polygon. Fully supported across every Bravado product.
+    The largest prediction market by volume, on Polygon. Full data and analytics across every product.
   </Card>
-
+  <Card title="Kalshi" icon="/logo/kalshi-icon.jpg" href="/kalshi/overview">
+    A CFTC-regulated US exchange. Market data — live and historical — **licensed for redistribution**.
+  </Card>
   <Card title="Predict.fun" icon="/logo/predict-fun.png" href="/markets/predict-fun/overview">
-    Supported for a subset of Bravado products. See the coverage table before you build.
-  </Card>
-
-  <Card title="Kalshi" icon="/logo/kalshi-icon.jpg" href="/markets/kalshi/overview">
-    A CFTC-regulated US venue, data-only on Bravado: a live order-book feed over a bounded cohort of markets, plus native REST data and captured history.
+    A conditional-token venue on BNB Chain, settled in USDT. Live order books and wallet analytics.
   </Card>
 </CardGroup>
 
+## Coverage by venue
+
+| Data product | Polymarket | Kalshi | Predict.fun |
+| --- | --- | --- | --- |
+| [Live order books](/api/market-data/venue-order-books) (WebSocket) | Full | [Live feed](/kalshi/live-data), bounded cohort | Supported |
+| [Enriched live trades](/api/market-data/trade-feed) | Supported | Public trades + lifecycle | — |
+| [Historical order-book depth](/kalshi/historical-depth) | — | Supported + [bulk export](/kalshi/bulk-export) | — |
+| [Wallet analytics](/products/data-api) (PnL, positions, leaderboards) | Full | — | Supported |
+| Tax, PMWAS & entity rollups | Covered wallets | — | — |
+| [Combos Data](/api/combos-data/overview) | Supported | — | — |
+| [UMA resolution](/products/uma-api) | Supported | — | — |
+| [MCP Server](/products/mcp-server) | Supported | — | Where analytics is served |
+
+<Info>
+  **Kalshi has its own hub.** Live feed, native REST, historical depth, bulk export, coverage and
+  limits are documented under [/kalshi](/kalshi/overview). Kalshi market data is served under a
+  redistribution licence; its coverage is a bounded, disclosed cohort — always read
+  [coverage](/kalshi/coverage) before depending on a market or range.
+</Info>
+
 ## How prediction markets work
 
-The mechanics are broadly the same across venues, which is what makes a shared API possible.
+The mechanics are broadly the same across venues, which is what makes a shared data layer possible.
 
 <Steps>
   <Step title="A market is created">
-    An event is framed as a question with mutually exclusive outcomes, most commonly a binary YES / NO pair, though some markets have more.
+    An event is framed as a question with mutually exclusive outcomes, most commonly a binary YES / NO
+    pair, though some markets have more.
   </Step>
   <Step title="Collateral is split into outcome tokens">
-    Depositing one unit of collateral mints one full set of outcome tokens. Because exactly one outcome can be true, a complete set is always redeemable for the original collateral.
+    Depositing one unit of collateral mints one full set of outcome tokens. Because exactly one
+    outcome can be true, a complete set always redeems for the original collateral.
   </Step>
   <Step title="Outcome tokens trade">
-    Tokens trade freely against collateral. Prices sit between 0 and 1 and behave as implied probabilities.
+    Tokens trade freely against collateral. Prices sit between 0 and 1 and behave as implied
+    probabilities.
   </Step>
-  <Step title="The event concludes and resolves">
-    An oracle reports the outcome on-chain. This step is not instant, and on some venues it can be disputed.
+  <Step title="The event resolves">
+    An oracle reports the outcome. On Polymarket this runs through UMA's Optimistic Oracle, with a
+    dispute path; other venues resolve differently.
   </Step>
   <Step title="Winning shares redeem">
     Holders of the winning outcome redeem at \$1 per share. Losing shares are worth nothing.
   </Step>
 </Steps>
 
-## Product coverage by venue
-
-| Bravado product | Polymarket | Predict.fun | Kalshi |
-| --- | --- | --- | --- |
-| [Data API: trader analytics](/products/data-api) | Supported | Supported | Not available |
-| [Data API: Combos Data](/api/combos-data/overview) | Supported | Not applicable | Not applicable |
-| [Data API: PMWAS, tax and entity rollups](/products/data-api#accounting-coverage) | Supported for covered wallets | Not available | Not available |
-| [Market Data: order books](/api/market-data/venue-order-books) | Supported | Supported | Available, [bounded cohort](/api/market-data/kalshi-beta) |
-| [Market Data: enriched live trades](/api/market-data/trade-feed) | Supported | Not available | Not available |
-| [Market Data: live combos](/api/combos-data/stream) | Supported | Not applicable | Not applicable |
-| [UMA resolution](/products/uma-api) | Supported (REST: Data API credential; stream: paid plan, Market Data credential) | Not applicable | Not applicable |
-| [Trade API](/products/trade-api) | Supported | Supported (LIMIT, MARKET, PEGGED, TWAP, ICEBERG) | Not available |
-| [Trade API: Combos](/api/combos/overview) | Supported | Not applicable | Not applicable |
-| [Trade API: Copytrade](/products/copytrade-api) | Supported | Not available | Not available |
-| [MCP Server](/products/mcp-server) | Supported | Supported where the Data API is | Not available |
-
-<Info>
-  Predict.fun is supported through the Trade API v2 by adding `"venue": "predictfun"` to a request. It runs on BNB Chain with USDT collateral. See the [Predict.fun overview](/markets/predict-fun/overview) for venue rules.
-</Info>
-
-<Info>
-  **Kalshi order books are available in a [limited four-market beta](/api/market-data/kalshi-beta).** Check signed `GET /stream/capabilities` for `implemented`, `upstream_registered` and your organisation's `entitled` state before connecting. Coverage is limited to the four listed BTC and Fed tickers, with no automatic rollover. A connected socket alone does not establish a trustworthy book.
-
-  [Native Kalshi REST data](/api/market-data/kalshi-native) and [captured order-book history](/api/market-data/kalshi-history) are separate Data API surfaces with their own coverage limits.
-</Info>
-
 ## What differs between venues
 
 Most of the Bravado surface is venue-agnostic, but a few things are not:
 
-- **Settlement asset.** Collateral differs by venue, which changes what balances and PnL are denominated in — Polymarket settles in pUSD on Polygon, Predict.fun in USDT on BNB Chain.
-- **Resolution mechanism.** Polymarket resolves through UMA's Optimistic Oracle, including a dispute path. Other venues may resolve differently.
-- **Market microstructure.** Minimum resting order size, tick size, and notional minimums are set per venue and per market, and rejections that come from those limits are venue rules rather than Bravado errors.
+- **Instrument identity.** Polymarket and Predict.fun are on-chain conditional tokens (ERC-1155 token
+  ids under a `condition_id`); Kalshi contracts are exchange-listed, identified by a **market ticker**
+  (e.g. `KXBTCD-25DEC3117-T95000`).
+- **Settlement asset.** Balances and PnL are denominated in the venue's collateral — pUSD on Polygon
+  (Polymarket), USDT on BNB Chain (Predict.fun). Kalshi is a cash-settled USD exchange.
+- **Resolution.** Polymarket resolves through UMA's Optimistic Oracle, including a dispute path. Kalshi
+  settles as a CFTC-regulated exchange. Other venues may differ.
+- **Price shape.** All venues quote as exact-decimal implied probabilities, but tick sizes differ per
+  venue and per market.
 
 <Note>
-  Venue-specific constraints are documented on each venue's own pages. When a request is rejected for a reason that is not obviously a Bravado validation error, check the venue's constraints first, see [Error reference](/reference/errors).
+  Venue-specific coverage and limits live on each venue's own pages. When data looks unexpectedly
+  empty, check [coverage](/kalshi/coverage) first — an empty window is a valid answer, not an error.
 </Note>

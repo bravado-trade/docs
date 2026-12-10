@@ -1,73 +1,81 @@
 ---
-title: "Polymarket on Bravado: Coverage and Supported Features"
+title: "Polymarket on Bravado"
 sidebarTitle: "Polymarket"
-description: "Polymarket is the largest prediction market by volume, running on Polygon. Bravado supports it across the Trade, Copytrade, Data, and UMA APIs."
+description: "Polymarket is the largest prediction market by volume, on Polygon. Bravado serves it in full — live feeds, enriched trades, wallet analytics, combos data and UMA resolution."
 icon: "/logo/polymarket.png"
 ---
 
-Polymarket is the largest prediction market by volume, running on Polygon. Markets are framed as questions with binary YES / NO outcomes, collateralised in USDC, and traded on a central limit order book (CLOB).
-
-Bravado supports Polymarket across every product, and gives you execution and data capabilities the native APIs do not offer.
+Polymarket is the largest prediction market by volume, running on Polygon. Markets are framed as
+questions with binary YES / NO outcomes, collateralised in pUSD, and traded on a central limit
+order book (CLOB). On Bravado, Polymarket is the **fully covered** venue: every data product serves
+it.
 
 ## How Polymarket works
 
-Each market has a `condition_id`, and each tradeable outcome within it has its own ERC-1155 token id, the `symbol` you pass when placing an order. Prices are decimal probabilities between `0.001` and `0.999`, so `0.62` means 62 cents per share.
+Each market has a `condition_id`, and each tradeable outcome within it has its own ERC-1155 token id.
+Prices are decimal probabilities between `0.001` and `0.999`, so `0.62` means 62 cents per share and
+an implied 62% probability.
 
-Depositing USDC mints a complete set of outcome tokens, which can be split and merged. Because exactly one outcome resolves true, a complete set is always redeemable for the underlying collateral. See [Positions](/products/trade-api#positions) for split, merge, and redeem mechanics.
+Depositing pUSD mints a complete set of outcome tokens. Because exactly one outcome resolves true, a
+complete set always redeems for the underlying collateral. Once an event concludes, the outcome is
+reported through [UMA's Optimistic Oracle](/products/uma-api) — with a dispute window — before
+winning shares become redeemable.
 
-Once an event concludes, the outcome is reported through UMA's Optimistic Oracle before winning shares become redeemable, see [UMA resolution](/products/uma-api).
-
-## Supported Bravado products
+## What Bravado serves
 
 <CardGroup cols={2}>
-  <Card title="Trade API" icon="arrow-left-right" href="/markets/polymarket/trade-api">
-    Eight order types including TWAP, Iceberg, Pegged, and three stop variants.
+  <Card title="Live data" icon="radio" href="/api/market-data/venue-order-books">
+    Order-book snapshots and incremental updates, best bid/ask and last-trade price, over a
+    multiplexed WebSocket.
   </Card>
-
-  <Card title="Copytrade API" icon="users" href="/markets/polymarket/copytrade-api">
-    Mirror any wallet's fills with proportional, fixed, or capped sizing.
+  <Card title="Enriched trades" icon="arrow-right-arrow-left" href="/api/market-data/trade-feed">
+    The live trade tape, enriched server-side with trader name and wallet — one frame per fill.
   </Card>
-
-  <Card title="Data API" icon="chart-line" href="/markets/polymarket/data-api">
-    Wallet PnL, leaderboards, trade logs, and tax statements.
+  <Card title="Wallet analytics" icon="chart-line" href="/markets/polymarket/data-api">
+    PnL, positions, cost basis, trade history and leaderboards, reconstructed from first trade. Plus
+    tax statements, PMWAS reconciliation and entity rollups.
   </Card>
-
-  <Card title="Combos API" icon="combine" href="/markets/polymarket/combos-api">
-    Multi-leg parlays across 2 to 10 markets, priced by RFQ.
+  <Card title="Combos Data" icon="layer-group" href="/api/combos-data/overview">
+    Every multi-leg combo settlement, with legs, stats and a combo leaderboard.
   </Card>
-
   <Card title="UMA resolution" icon="gavel" href="/products/uma-api">
-    How markets settle, and why a concluded event is not yet a redeemable one.
+    Proposals, disputes and final outcomes — as queryable history and as a live stream.
+  </Card>
+  <Card title="MCP tools" icon="robot" href="/products/mcp-server">
+    Polymarket analytics and read-only SQL for Claude and other MCP clients.
   </Card>
 </CardGroup>
 
-## What Bravado adds over Polymarket's native APIs
+## Venue facts
 
-| Capability | Polymarket native | Bravado |
-| --- | --- | --- |
-| Order types | LIMIT, MARKET | LIMIT, MARKET, TWAP, ICEBERG, PEGGED, STOP\_LOSS, TAKE\_PROFIT, TRAILING\_STOP |
-| Execution latency | Baseline | Lower, with server-side execution of advanced order types |
-| Data accuracy | Baseline | PMWAS-standardized PnL and full fill reconciliation |
-| Copy-trading | Not available | First-class Copytrade API with configurable sizing modes |
-| Historical PnL | Recent activity | Full wallet history from first trade, with cost-basis tracking |
-| Tax reporting | Not available | Tax statements per wallet, US-format |
-| Sub-accounts | Not available | Master-key flow for white-label integrations |
-| Idempotency | Not enforced | Required `Idempotency-Key` on every mutating request |
-
-## Venue constraints
-
-These limits are enforced by Polymarket's CLOB and the underlying protocol. Rejections that cite them are venue rules, not Bravado bugs:
-
-- **Resting order share minimum**, most markets require at least 5 shares per resting limit order.
-- **Market order notional minimum**, `MARKET` orders require a minimum spend of \$1.
-- **Iceberg slices are post-only**, each slice is submitted passively, so for a buy the slice price must be at or below the current best bid.
+| Detail | Value |
+| --- | --- |
+| Chain | Polygon |
+| Settlement asset | pUSD |
+| Instrument identifier | `condition_id` + ERC-1155 outcome token id |
+| Market structure | Binary and multi-outcome (neg-risk); conditional tokens |
+| Price shape | Decimal probability, `0.001`–`0.999`, `0.001` tick |
+| Resolution | UMA Optimistic Oracle, with a dispute path |
 
 <Warning>
-  Prices are decimal probabilities, not cents. Sending `price: "62"` is rejected because 62 falls outside the valid `0.001`–`0.999` range. Send `"0.62"` instead.
+  Prices are decimal probabilities, not cents. A value of `62` is outside the valid `0.001`–`0.999`
+  range; the price is `0.62`. This matters whenever you read or display a book or a trade.
 </Warning>
+
+## Why read Polymarket through Bravado
+
+| | Polymarket native | Bravado |
+| --- | --- | --- |
+| Live feeds | One socket per market | One multiplexed connection, normalized and enriched |
+| Trade tape | Raw fills | Enriched with trader name and wallet |
+| PnL accuracy | Recent activity | PMWAS-standardized, full fill reconciliation |
+| Historical PnL | Recent activity | Full wallet history from first trade, with cost basis |
+| Tax reporting | Not available | US-format statements per wallet |
+| Combos | Not exposed | Every combo settlement, indexed with legs and stats |
 
 ## Related
 
-- [Trade API reference](/api/trade/overview)
+- [Wallet analytics on Polymarket](/markets/polymarket/data-api)
 - [Data API reference](/api/analytics/overview)
+- [Supported markets](/markets/overview)
 - [Error reference](/reference/errors)

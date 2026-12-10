@@ -1,55 +1,68 @@
 ---
-title: "Explore the API platform"
+title: "API catalog"
 sidebarTitle: "API catalog"
-icon:
-  name: "layout-grid"
-  library: "lucide"
-description: "The four Bravado products, what is included in each, and which Console endpoint and credential you need."
+description: "Every Bravado data product in one table — what it is, its base path, the credential it takes, and the page to read next."
+icon: "layer-group"
 ---
 
-## Create an account or log in
+Every Bravado product is a **data** product, grouped under one endpoint per product in the
+[console](https://console.bravadotrade.com). An endpoint groups a product's credentials, usage and
+settings; creating one does not by itself grant scopes or venues. The Free plan includes the Data API
+and MCP Server; live feeds need a paid plan.
 
-[**Create account**](https://console.bravadotrade.com/signup) to get started, or [**log in**](https://console.bravadotrade.com/login) if you already have one. The Bravado Console is your developer dashboard for API access, usage, billing and your team.
+## The products
 
-## Start with your organisation
-
-The [Console](https://console.bravadotrade.com) creates an organisation at first sign-in when you have no membership, after accepting eligible invitations. You become its owner. Billing changes apply to this existing organisation. The Free plan includes the Data API and the MCP Server; Market Data needs a paid plan, and Trade access requires the corresponding entitlements.
-
-An endpoint groups a product's credentials, usage and settings. There is one endpoint per product per organisation. Creating an endpoint does not by itself grant scopes, venues or plan features. Use [Endpoints](https://console.bravadotrade.com/endpoints) to set up your products.
-
-## The four products
-
-| Product | Console endpoint | Credential | Build with it | Documentation |
-| --- | --- | --- | --- | --- |
-| **Data API** | Data API | HMAC key, `analytics.read` | Trader PnL, positions, leaderboards, tax statements; market-wide Combos data | [Data API](/products/data-api) |
-| **Market Data** | Market Data | HMAC key, `stream.read` (paid plan) | Live order books, trades and combo fills; UMA resolution stream; mempool fills (partner tier) | [Market Data](/products/market-data) |
-| **Trade API** | Trade API | HMAC key, `trade.*` scopes | Orders, strategies, positions, withdrawals, sub-accounts | [Trade API](/products/trade-api) |
-| **MCP Server** | MCP Server | OAuth connection | Analytics and SQL tools for Claude and other agents | [MCP Server](/products/mcp-server) |
-
-## Included in a product
-
-These are not separate endpoints or keys. Each one uses the credential of the product it belongs to.
-
-| Capability | Part of | Scope or access | Documentation |
+| Product | What it is | Base path | Credential |
 | --- | --- | --- | --- |
-| Trader analytics (`/trader-analytics/*`) | Data API | `analytics.read` | [Trader analytics reference](/api/analytics/overview) |
-| Combos Data (`/v2/data/combos/*`) | Data API | `analytics.read` | [Combos Data](/api/combos-data/overview) |
-| Perps data (`/perps/*`, REST) | Data API | `analytics.read`, paid plan | [Perps Data](/products/perps-data) |
-| Live trades, order books, combo trades | Market Data | `stream.read` | [Feeds](/products/market-data#feeds) |
-| UMA resolution (REST: `/uma/*`, `/uma/history/*`) | Data API | `analytics.read` | [UMA live window](/api/analytics/uma-live) · [UMA history](/api/analytics/uma-history) |
-| UMA resolution stream (`/uma/ws`) | Market Data | `stream.read`, paid plan | [UMA WebSocket](/api/market-data/uma-websocket) |
-| Mempool Fills | Market Data | Partner feed token | [Mempool Fills](/api/market-data/mempool-feed) |
-| Combos (RFQ, accept, redeem) | Trade API | `trade.combos` | [Combos](/api/combos/overview) |
-| Copytrade | Trade API | `trade.copytrade` | [Copytrade](/products/copytrade-api) |
-| Sub-accounts | Trade API | `trade.users` | [Account](/api/trade/account) |
-| Withdrawals | Trade API | `trade.withdraw` | [Withdraw](/api/trade/withdraw) |
+| [**Wallet analytics**](/products/data-api) | Trader PnL, positions, cost basis, trade history, leaderboards and tax statements, reconstructed from on-chain settlement | `/trader-analytics` | Data API, `analytics.read` |
+| [**Live data**](/products/market-data) | Order books, trades and lifecycle streamed over WebSocket, normalized and enriched | `wss://…/stream/{venue}/partner` | Market Data, `stream.read` |
+| [**Historical data**](/kalshi/historical-depth) | Point-in-time order-book depth and change streams, plus bounded Parquet bulk exports | `/market-data/v1`, `/market-data/v1/bulk` | Data API, `analytics.read` (+ `historic_depth.read` for export) |
+| [**UMA resolution**](/products/uma-api) | Proposals, disputes and final outcomes from UMA's Optimistic Oracle — history and live stream | `/uma`, `/uma/history`, `wss://…/uma/ws` | Data API (REST) / Market Data (stream) |
+| [**MCP Server**](/products/mcp-server) | OAuth analytics and read-only SQL tools for Claude and other MCP clients | `https://mcp.bravadotrade.com` | OAuth connection |
 
-## Match the venue to the workflow
+## Inside a product
 
-Both Polymarket and Predict.fun support LIMIT, MARKET, PEGGED, TWAP and ICEBERG on the v2 Trade surface. Conditional orders, brackets, Combos and Copytrade are Polymarket-only. TRAILING_BUY additionally requires its deployment feature flag. Read the [Polymarket](/markets/polymarket/trade-api) and [Predict.fun](/markets/predict-fun/trade-api) guides for detailed constraints, and [supported venues](/markets/overview) for coverage by product.
+These are capabilities of a product, not separate endpoints or keys. Each uses the credential of the
+product it belongs to.
+
+| Capability | Part of | Access | Page |
+| --- | --- | --- | --- |
+| Trader analytics (`/trader-analytics/*`) | Wallet analytics | `analytics.read` | [Reference](/api/analytics/overview) |
+| Combos Data (`/v2/data/combos/*`) | Wallet analytics | `analytics.read` | [Combos Data](/api/combos-data/overview) |
+| Tax, PMWAS & entity rollups | Wallet analytics | `analytics.read` (Polymarket wallets) | [Data API](/products/data-api) |
+| Enriched live trades (`/partner/trades`) | Live data | `stream.read` | [Live trades](/api/market-data/trade-feed) |
+| Venue order books (`/partner`) | Live data | `stream.read` | [Order books](/api/market-data/venue-order-books) |
+| UMA live window (`/uma/*`) | UMA resolution | `analytics.read` | [UMA live](/api/analytics/uma-live) |
+| UMA stream (`/uma/ws`) | UMA resolution | `stream.read`, paid plan | [UMA WebSocket](/api/market-data/uma-websocket) |
+
+## Credentials at a glance
+
+| Credential | Signs | Scope |
+| --- | --- | --- |
+| **Data API** | REST reads: analytics, historical depth, UMA history | `analytics.read` |
+| **Market Data** | WebSocket feeds: order books, trades, UMA stream | `stream.read` |
+| **MCP (OAuth)** | MCP tool calls | OAuth, no static key |
+
+The HMAC signing contract is identical for the Data API and Market Data credentials — learn it once
+in [Authentication](/authentication). A Market Data key is refused on a REST route and vice versa;
+each credential signs one surface.
+
+## Coverage by venue
+
+Product and venue coverage differ. See [supported markets](/markets/overview) for the full
+venue × product matrix — Polymarket (full data and analytics), Kalshi (market data, licensed for
+redistribution) and Predict.fun (live books and analytics).
 
 ## Connect and measure
 
-1. Follow the [quickstart](/quickstart) for a signed Data API call, or the [Trade quickstart](/quickstart-trade) to place an order.
-2. Read [authentication](/authentication) for the HMAC and OAuth contracts.
-3. Inspect product usage and [API credits](/api-credits) before changing your plan.
+<Steps>
+  <Step title="Make a signed call">
+    Follow the [quickstart](/quickstart) for a signed Data API read.
+  </Step>
+  <Step title="Learn the contract">
+    Read [Authentication](/authentication) for the HMAC and OAuth details.
+  </Step>
+  <Step title="Watch your spend">
+    Inspect usage and [API credits](/api-credits) before changing your plan.
+  </Step>
+</Steps>
