@@ -7,7 +7,7 @@ icon: "layers"
 
 The Combos Data API covers Polymarket **Combos** (prepared multi-leg conditions) across the whole venue, not only the combos placed through Bravado. Every settlement on the Combos exchange is indexed from Polygon, and each combo's legs are normalised so the underlying market behind a leg can be queried on its own. It reads Bravado's own indexed tables — it is not a passthrough — so an empty window is a valid answer, never an error.
 
-It is part of the [Data API](/products/data-api) product: the same HMAC credential, gate and credit model as the rest of the Data API. It is independent of the execution-side [Combos API](/api/combos/overview) (`/v2/trade/combo/*`), which needs a trade key; a data-only customer never does.
+It is part of the [Data API](/products/data-api) product: the same HMAC credential, gate and credit model as the rest of the Data API. It is read-only — a data-only credential reaches it, and nothing in it places or settles orders.
 
 ## Base & authentication
 
@@ -76,9 +76,6 @@ The Combos exchange emits one fill per matched maker order **plus one aggregate 
 <CardGroup cols={2}>
   <Card title="Data API overview" icon="database" href="/products/data-api">
     The credential, gate and credit model shared by every read product.
-  </Card>
-  <Card title="Combos API" icon="layers" href="/api/combos/overview">
-    Quote, buy and redeem combos — the execution surface.
   </Card>
   <Card title="Combo settlements stream" icon="radio" href="/api/combos-data/stream">
     The live single-fill feed over WebSocket.
