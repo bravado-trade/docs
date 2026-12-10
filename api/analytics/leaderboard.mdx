@@ -73,7 +73,7 @@ GET https://partner-api.bravadotrade.com/trader-analytics/leaderboard
     </ResponseField>
 
     <ResponseField name="trades" type="integer">
-      Trade events in the window.
+      CLOB trades in the window (see `trades_basis`).
     </ResponseField>
 
     <ResponseField name="win_rate" type="string">
@@ -96,6 +96,10 @@ GET https://partner-api.bravadotrade.com/trader-analytics/leaderboard
 
 <ResponseField name="window" type="string">
   Echo of the window parameter used for the response.
+</ResponseField>
+
+<ResponseField name="trades_basis" type="string">
+  `wallet_clob_fills` on Polymarket: every `trades` counts CLOB trades only, the same basis as `windows.<window>.trades` and `total_trades` on the [trader profile](/api/analytics/trader). Absent on predict.fun.
 </ResponseField>
 
 <ResponseField name="total" type="integer">

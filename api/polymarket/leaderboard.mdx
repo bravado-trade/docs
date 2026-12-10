@@ -101,6 +101,8 @@ Range bounds are inclusive and compared exactly: ratios are compared on the same
   `limit`, `count`, `has_more` (boolean), `pagination_key` (string or `null`).
 </ResponseField>
 
+<ResponseField name="trades_basis" type="string" required>Always `wallet_clob_fills`: every `trades` in `metrics` counts CLOB trades only (an order fill with a real counterparty). Redeems, converts, closes, split/merge legs, FPMM trades and ExchangeV3 module 3 are not counted. The [wallet profile](/api/polymarket/wallet) counts the same, so a board row and the profile agree.</ResponseField>
+
 <ResponseField name="computed_at" type="integer" required>
   Unix seconds the snapshot was computed.
 </ResponseField>
