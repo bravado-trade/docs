@@ -173,8 +173,11 @@ html.dark #content-container .card:hover {
 }
 
 /* The Kalshi entry in "Supported venues" is a cross-tab link, and the link
-   schema has no icon slot, so paint its K logo to match the other venue rows. */
-#sidebar a[href*="/kalshi/overview"]::before {
+   schema has no icon slot, so paint its K logo to match the other venue rows.
+   Match ONLY the absolute-href link (the Supported-venues entry); the real
+   Kalshi-tab page entry uses a relative /kalshi/overview href and already
+   carries its own icon, so this must not touch it or it doubles the logo. */
+#sidebar a[href="https://docs.bravadotrade.com/kalshi/overview"]::before {
   content: "";
   display: inline-block;
   width: 16px;
