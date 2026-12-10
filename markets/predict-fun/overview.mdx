@@ -1,82 +1,72 @@
 ---
-title: "Predict.fun on Bravado: Coverage and Supported Features"
+title: "Predict.fun on Bravado"
 sidebarTitle: "predict.fun"
-description: "Predict.fun is a prediction market on BNB Chain, collateralised in USDT. Bravado supports it through the Trade API v2 by passing venue: predictfun."
+description: "Predict.fun is a conditional-token prediction market on BNB Chain, settled in USDT. Bravado serves live order books and wallet analytics for it."
 icon: "/logo/predict-fun.png"
 ---
 
-Predict.fun is a prediction market running on BNB Chain. It uses the same conditional-token / central-limit-order-book design as Polymarket, so outcomes trade as tokens that settle at \$1 if the event happens and \$0 if it does not, and live prices read as implied probabilities. Its collateral is **USDT**.
+Predict.fun is a prediction market on BNB Chain. It uses the same conditional-token / central-limit-
+order-book design as Polymarket — outcomes trade as tokens that settle at \$1 if the event happens
+and \$0 if it does not, and live prices read as implied probabilities. Its collateral is **USDT**. On
+Bravado, Predict.fun is a **data venue**: live order books and wallet analytics.
 
-Bravado supports Predict.fun through the **Trade API v2**, **Data API**, and **live order-book WebSockets**. Trade requests use `"venue": "predictfun"`; analytics use `/trader-analytics/predict/`; order books use `/stream/predictfun/partner`.
+## How Predict.fun works
 
-## How to trade Predict.fun
+Each market frames an event as mutually exclusive outcomes, most commonly a binary YES / NO pair,
+and some as multi-outcome (neg-risk). Each outcome is an ERC-1155 conditional token traded on an
+off-chain CLOB with on-chain settlement. Prices are decimal probabilities on a `0.01` tick.
+Depositing USDT mints a complete set of outcome tokens, redeemable for the underlying once the event
+resolves.
 
-Every v2 Trade API request takes an optional `venue` field. Omit it and you get Polymarket (the default); set it to `predictfun` to route to Predict.fun.
+## What Bravado serves
 
-```jsonc
-POST /v2/trade/order
-{
-  "venue": "predictfun",
-  "symbol": "<outcome token id>",
-  "side": "buy",
-  "type": "LIMIT",
-  "price": "0.42",
-  "size": "5"
-}
-```
+<CardGroup cols={2}>
+  <Card title="Live order books" icon="radio" href="/api/market-data/venue-order-books">
+    Snapshots and incremental updates over `/stream/predictfun/partner`, the same multiplexed
+    WebSocket shape as every venue.
+  </Card>
+  <Card title="Wallet analytics" icon="chart-line" href="/markets/predict-fun/data-api">
+    Profiles, PnL, positions, trade history, categories and leaderboards under
+    `/trader-analytics/predict/`.
+  </Card>
+</CardGroup>
 
-The venue is available per partner. If your key is not entitled to it, the request is rejected with `VENUE_NOT_ENABLED` — contact Bravado to enable it.
+<Note>
+  Predict.fun does not have a public enriched trade tape, combos data, or UMA resolution on Bravado;
+  tax statements, PMWAS reconciliation and entity rollups are Polymarket-only. See
+  [supported markets](/markets/overview) for the full matrix.
+</Note>
 
-## Product coverage
-
-| Bravado product | Status |
-| --- | --- |
-| [Trade API](/markets/predict-fun/trade-api) | Supported — LIMIT, MARKET, TWAP, plus positions, redeem, split, merge, withdraw |
-| [Copytrade API](/markets/predict-fun/copytrade-api) | Not available |
-| [Data API](/markets/predict-fun/data-api) | Supported — profiles, PnL, positions, trades, categories and leaderboards |
-| [Order-book WebSockets](/api/market-data/venue-order-books) | Supported — live snapshots and updates |
-| Combos API | Not available |
-
-Tax statements, PMWAS reconciliation and entity rollups are Polymarket-only. Predict.fun order-book coverage does not include a public enriched trade tape.
-
-## Venue details
+## Venue facts
 
 | Detail | Value |
 | --- | --- |
 | Chain | BNB Chain |
 | Settlement asset | USDT |
-| Market structure | Binary and multi-outcome (neg-risk); conditional tokens (ERC-1155) |
-| Order book model | Off-chain CLOB, on-chain settlement |
-| Price representation | Decimal probability, `0.01` tick |
+| Instrument identifier | ERC-1155 conditional token id |
+| Market structure | Binary and multi-outcome (neg-risk) |
+| Order-book model | Off-chain CLOB, on-chain settlement |
+| Price shape | Decimal probability, `0.01` tick |
 
 ## How it differs from Polymarket
 
-Everything you send is the same shape; these are the venue rules to know before integrating:
+The data shape is the same across venues; these are the venue facts to know:
 
 | | Polymarket | Predict.fun |
 | --- | --- | --- |
-| Collateral | pUSD (on Polygon) | USDT (on BNB Chain) |
+| Chain | Polygon | BNB Chain |
+| Collateral | pUSD | USDT |
 | Price tick | `0.001` | `0.01` |
-| Minimum order value | \$1 (market) / 5 shares (resting) | \$0.90 |
-| Trading fee | 0 | Market-set `feeRateBps` (commonly 200 = 2%), deducted **in shares** on buys |
-| Order ids | `0x` hashes | Numeric strings |
-| Time in force | GTC / IOC / FOK | GTC only (IOC/FOK not yet supported) |
+| Analytics path | `/trader-analytics` | `/trader-analytics/predict` |
+| Enriched trade tape | Supported | — |
+| Combos data | Supported | — |
+| UMA resolution | Supported | — |
 
-Balances and withdrawals are denominated in USDT; the `pusd` field of the balances response carries the venue's trading collateral (USDT here), for a uniform response shape across venues.
-
-## Supported Bravado products
-
-<CardGroup cols={2}>
-  <Card title="Trade API" icon="arrow-left-right" href="/markets/predict-fun/trade-api">
-    LIMIT, MARKET, and TWAP orders, plus positions, redeem, split, merge, and withdraw.
-  </Card>
-  <Card title="Data API" icon="chart-line" href="/markets/predict-fun/data-api">
-    Read wallet performance, positions, trades and leaderboards.
-  </Card>
-</CardGroup>
+Balances and analytics are denominated in USDT; response shapes are uniform across venues, so a
+field such as `pusd` in the balances response carries the venue's trading collateral (USDT here).
 
 ## Related
 
-- [Supported prediction markets](/markets/overview)
-- [Trade API on Predict.fun](/markets/predict-fun/trade-api)
-- [Polymarket overview](/markets/polymarket/overview), the fully supported reference implementation
+- [Wallet analytics on Predict.fun](/markets/predict-fun/data-api)
+- [Supported markets](/markets/overview)
+- [Polymarket overview](/markets/polymarket/overview), the fully covered reference venue

@@ -1,176 +1,117 @@
 ---
-title: "The Data Infrastructure Layer for Prediction Markets"
+title: "The Data Layer for Prediction Markets"
 sidebarTitle: "Introduction"
-description: "Bravado is the data infrastructure layer for prediction markets. Access realtime market data, trader intelligence, resolution data, and execution across prediction-market venues through one API."
-icon:
-  name: "book-open"
-  library: "lucide"
+description: "Order books, trades, resolution and wallet analytics for Polymarket, Kalshi and Predict.fun, streamed over WebSocket and queryable back in time. Integrate once, across every venue."
+icon: "book-open"
 ---
 
-Bravado is the data infrastructure layer for prediction markets. Stream realtime market data, pull trader intelligence, track resolution, and execute, all through one API surface, so you integrate with Bravado once instead of maintaining a separate integration per venue. [Polymarket](/markets/polymarket/overview) is supported across every product; see [supported prediction markets](/markets/overview) for coverage by venue.
+Bravado is the data layer for prediction markets. Order books, trades, resolution and wallet
+analytics for [Polymarket](/markets/polymarket/overview),
+[Kalshi](/kalshi/overview) and [Predict.fun](/markets/predict-fun/overview) — streamed live over
+WebSocket and queryable back in time — behind **one credential scheme** and one normalized shape.
+Integrate with Bravado once instead of wiring, maintaining and reconciling a separate feed per venue.
 
-## Create your Bravado account
+<Note>
+  Bravado serves **data**: live feeds, historical depth, resolution and wallet analytics. The signing
+  contract is identical across every surface — learn it once in
+  [Authentication](/authentication) and reuse it everywhere.
+</Note>
 
-The **Bravado Console** is your developer dashboard for API keys, usage, billing and your team.
+## What you get
 
 <CardGroup cols={2}>
-  <Card title="Create account" icon="user-plus" href="https://console.bravadotrade.com/signup">
-    New to Bravado? Sign up to get started with the Free plan and set up your first integration.
+  <Card title="Live data" icon="radio" href="/products/market-data">
+    Order books, trades and lifecycle over WebSocket — normalized and enriched server-side. One
+    multiplexed connection instead of one socket per market.
   </Card>
-  <Card title="Log in" icon="log-in" href="https://console.bravadotrade.com/login">
-    Already have an account? Open your dashboard to manage your organisation and API access.
+  <Card title="Historical data" icon="clock-rotate-left" href="/kalshi/historical-depth">
+    Point-in-time order-book depth and every change in between, plus bounded Parquet bulk exports.
+    Rebuild a book as it looked at a past time for backtests and audits.
+  </Card>
+  <Card title="Wallet analytics" icon="chart-line" href="/products/data-api">
+    Who is trading, how they perform and what they hold — PnL, positions, cost basis, leaderboards and
+    tax statements, reconstructed from on-chain settlement.
+  </Card>
+  <Card title="UMA resolution" icon="gavel" href="/products/uma-api">
+    Proposals, disputes and final outcomes from UMA's Optimistic Oracle — as queryable history and as
+    a live stream.
+  </Card>
+  <Card title="MCP server" icon="robot" href="/products/mcp-server">
+    OAuth access to Bravado's analytics and read-only SQL tools for Claude and other MCP clients. No
+    key lives in the client.
+  </Card>
+  <Card title="One integration" icon="plug" href="/api-catalog">
+    A consistent interface and a single HMAC contract across every venue and product, instead of a
+    bespoke integration per market.
   </Card>
 </CardGroup>
 
-After signing in, use **Endpoints** to set up a product and **API keys** under it to manage credentials. There are four products, one endpoint each: [Data API](/products/data-api), [Market Data](/products/market-data), [Trade API](/products/trade-api) and [MCP Server](/products/mcp-server). The [API catalog](/api-catalog) lists what each one includes.
+## Venues
 
-## Explore the documentation
+<CardGroup cols={3}>
+  <Card title="Polymarket" icon="/logo/polymarket.png" href="/markets/polymarket/overview">
+    The largest prediction market by volume, on Polygon. Full data and analytics: live feeds,
+    enriched trades, wallet analytics, combos data and UMA resolution.
+  </Card>
+  <Card title="Kalshi" icon="/logo/kalshi-icon.jpg" href="/kalshi/overview">
+    A CFTC-regulated US exchange. Market data — live and historical order-book depth — **licensed for
+    redistribution**, so you can build and ship products on top of it.
+  </Card>
+  <Card title="Predict.fun" icon="/logo/predict-fun.png" href="/markets/predict-fun/overview">
+    A conditional-token venue on BNB Chain, settled in USDT. Live order books and wallet analytics.
+  </Card>
+</CardGroup>
+
+## How it fits together
+
+Everything hangs off two credentials and one signing contract:
+
+```text
+Wallet analytics, historical depth, UMA REST  ─►  Data API credential     (analytics.read)
+Live feeds (WebSocket), UMA stream             ─►  Market Data credential  (stream.read)
+MCP tools                                      ─►  OAuth connection
+```
+
+Load the past, then stay live: query a market's history for a backtest, then keep up with every
+change over the same dataset. The REST surfaces share one Data API credential; the live push feeds
+run over a Market Data credential. One organisation, one grant per venue.
+
+## Start here
 
 <CardGroup cols={2}>
-  <Card title="Quick Start" icon="zap" href="/quickstart">
-    Set up an endpoint, mint a credential and make a signed request in under five minutes.
+  <Card title="Quickstart" icon="bolt" href="/quickstart">
+    From account to your first signed Data API call in three steps.
   </Card>
-
-  <Card title="API catalog" icon="layout-grid" href="/api-catalog">
-    The four products, what each includes, and which credential it takes.
+  <Card title="API catalog" icon="layer-group" href="/api-catalog">
+    Every data product in one table — what it is, its base path and the page.
   </Card>
-
   <Card title="Authentication" icon="key" href="/authentication">
-    Set up API-key auth for the REST APIs and understand scopes.
+    The HMAC-SHA256 signing contract and drop-in helpers for Node.js and Python.
   </Card>
-
   <Card title="Build with AI" icon="sparkles" href="/build-with-ai">
-    Point your coding agents at Bravado docs, llms.txt, and MCP.
+    Point your coding agents at Bravado docs, `llms.txt` and the MCP server.
   </Card>
 </CardGroup>
 
-## The four products
-
-Every product is one endpoint in Console with its own credential. Capabilities such as Combos, Copytrade, UMA resolution or Combos Data are parts of a product, not products of their own.
-
-### Data API
-
-Enriched participant intelligence derived from on-chain settlement: who is trading, how they perform, and what they hold, plus market-wide data on Polymarket Combos. It is about **traders and settlements**, not the live tape.
-
-- Wallet positions, PnL, and cost basis
-- Trade history and wallet activity
-- Leaderboards, win rate, and trader analytics
-- Tax statements and reconciliation
-- Every Polymarket combo settlement, with legs, stats and a combo leaderboard
-- Polymarket Perps market data: funding, open interest, basis, skew and liquidations
-
-See the [Data API](/products/data-api). Base paths `/trader-analytics`, `/v2/data` and `/perps`, one credential with `analytics.read`.
-
-### Market Data
-
-Realtime prediction-market data over WebSockets, and the primary infrastructure product. Stream live trades across every market and live order books for any outcome token through Bravado infrastructure, already normalized and enriched, instead of connecting to each venue's socket yourself.
-
-- Live trade feed, enriched server-side with trader name and wallet
-- Live order books: snapshots, incremental updates, best bid/ask, last-trade price
-- Live combo settlements, one frame per fill
-- UMA resolution: proposals, disputes and final outcomes, as queryable data and as a stream
-- Mempool Fills, the low-latency partner tier
-- One multiplexed connection instead of one socket per market
-
-See [Market Data](/products/market-data). Order books cover Polymarket and Predict.fun in full, plus a [limited Kalshi beta](/api/market-data/kalshi-beta); the other feeds cover Polymarket today. One credential with `stream.read` on a paid plan.
-
-### Trade API
-
-The [Trade API](/products/trade-api) covers the full order lifecycle across supported venues: eight order types including TWAP, ICEBERG, PEGGED and bracket orders, managed strategies, position management, withdrawals and sub-accounts. It includes [Combos](/api/combos/overview) (multi-leg RFQ, accept and redeem) and [Copytrade](/products/copytrade-api) (mirror any wallet's fills with configurable sizing) on the same credential, enabled per organisation. Execution is a first-class capability you use **alongside** Bravado's data infrastructure, when you want data and trading behind one integration.
-
-### MCP Server
-
-The [MCP Server](/products/mcp-server) gives Claude and other MCP clients OAuth access to Bravado's analytics and SQL tools. No API key lives in the client; connections are managed in Console.
-
-### Historical Data
-
-We are building toward historical market-data infrastructure, historical trades and market-state history, so customers do not have to record every stream themselves. Historical **trader** and **combo** data is available today through the [Data API](/products/data-api), which reconstructs a wallet's full economic history from its first trade and indexes every combo settlement from the chain.
-
-## Why Bravado
-
-<CardGroup cols={2}>
-  <Card title="Realtime market data" icon="activity" href="/products/market-data">
-    Prediction-market order books, trades, and market updates streamed over Bravado infrastructure.
-  </Card>
-
-  <Card title="One integration" icon="plug" href="/markets/overview">
-    A consistent Bravado interface instead of a separate integration for every prediction-market venue.
-  </Card>
-
-  <Card title="Enriched data" icon="layers" href="/products/data-api">
-    Raw market data combined with trader intelligence, PnL, positions, and resolution data.
-  </Card>
-
-  <Card title="Execution built in" icon="arrow-left-right" href="/products/trade-api">
-    Execute through Bravado when you want data and trading infrastructure together, with eight order types.
-  </Card>
-
-  <Card title="Prediction-market specific" icon="combine" href="/api-catalog">
-    Combos, copytrade, UMA resolution, mempool fills and combo analytics, each inside the product it belongs to.
-  </Card>
-
-  <Card title="Historical trader history" icon="clock" href="/products/data-api">
-    Full wallet history from the first trade, with FIFO cost basis, no need to record it yourself.
-  </Card>
-</CardGroup>
-
-## API surfaces
-
-| Product | Base URL | Credential |
-| --- | --- | --- |
-| **Data API** | `https://partner-api.bravadotrade.com/trader-analytics`, `https://partner-api.bravadotrade.com/v2/data`, `https://partner-api.bravadotrade.com/uma` (UMA REST) | HMAC, `analytics.read` |
-| **Market Data** | `wss://partner-api.bravadotrade.com/stream/{venue}/partner`, `/stream/polymarket/partner/trades`, `/stream/polymarket/partner/combos`, UMA stream at `/uma/ws` | HMAC, `stream.read` |
-| **Trade API** | `https://partner-api.bravadotrade.com/v2/trade` (Combos at `/v2/trade/combo`, Copytrade at `/v2/trade/copytrade`) | HMAC, `trade.*` |
-| **MCP Server** | `https://mcp.bravadotrade.com` | OAuth |
-
-## Your first request
-
-[Create your account](https://console.bravadotrade.com/signup), set up the Data API endpoint and create its credential. The [quickstart](/quickstart) walks through one signed request and checking your organisation's usage. For a live stream, set up Market Data on a paid plan and follow [Live Trades](/api/market-data/trade-feed); each connection requires a fresh HMAC signature, an API key alone is not sufficient.
-
-## Use cases
+## Build with Bravado
 
 <CardGroup cols={3}>
   <Card title="Terminals" icon="monitor" href="/use-cases/terminals">
-    Live tapes, depth, and order entry in one surface.
+    Live tapes and depth in one surface.
   </Card>
-
-  <Card title="Trading Bots" icon="bot" href="/use-cases/algorithmic-trading-bots">
-    React to realtime flow with TWAP, iceberg, and bracket orders.
+  <Card title="Quant research" icon="flask" href="/use-cases/quant-research">
+    Capture and analyze market and trader data back in time.
   </Card>
-
-  <Card title="Portfolio Dashboards" icon="chart-pie" href="/use-cases/portfolio-dashboards">
-    Surface leaderboards, PnL charts, and wallet profiles.
+  <Card title="Portfolio dashboards" icon="chart-pie" href="/use-cases/portfolio-dashboards">
+    Leaderboards, PnL charts and wallet profiles.
   </Card>
-
-  <Card title="Quant Research" icon="flask-conical" href="/use-cases/quant-research">
-    Capture and analyze market and trader data.
+  <Card title="AI agents" icon="sparkles" href="/use-cases/ai-agents">
+    Give agents live data and analytics through the MCP server.
   </Card>
-
-  <Card title="Copy Trading" icon="users-round" href="/use-cases/copy-trading">
-    Mirror top traders automatically with configurable sizing.
-  </Card>
-
-  <Card title="AI Agents" icon="sparkles" href="/use-cases/ai-agents">
-    Give agents live data and execution through the MCP server.
-  </Card>
-</CardGroup>
-
-## Start building
-
-<CardGroup cols={2}>
-  <Card title="TypeScript SDK" icon="braces" href="/sdk/typescript">
+  <Card title="TypeScript SDK" icon="js" href="/sdk/typescript">
     Type-safe client with built-in auth and pagination.
   </Card>
-
-  <Card title="Python SDK" icon="code" href="/sdk/python">
-    Pythonic wrapper for the Bravado REST APIs.
-  </Card>
-
-  <Card title="API catalog" icon="layers" href="/api-catalog">
-    The four products and what each includes.
-  </Card>
-
-  <Card title="Error Reference" icon="triangle-alert" href="/reference/errors">
-    HTTP status codes, error shapes, and troubleshooting.
+  <Card title="Python SDK" icon="python" href="/sdk/python">
+    Pythonic wrapper for the Bravado Data API.
   </Card>
 </CardGroup>

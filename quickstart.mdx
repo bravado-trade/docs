@@ -1,95 +1,112 @@
 ---
-title: "Make your first signed request"
-sidebarTitle: "Quick Start"
-description: "Create an organisation, set up a Data API endpoint, mint a credential and make one signed request. Five minutes, no funded account."
-icon:
-  name: "zap"
-  library: "lucide"
+title: "Quickstart"
+sidebarTitle: "Quickstart"
+description: "From account to your first signed Data API call in three steps. Create a credential, sign a request, read live data. No funded account."
+icon: "bolt"
 ---
 
-This walk-through uses the **Data API** because it is included in the Free plan and needs no funded account. The same credential scheme (HMAC) applies to Market Data and the Trade API; only the endpoint and scope change.
+Three steps to your first call. This walk-through uses the **Data API**, which is included on the
+Free plan and needs no funded account — the same HMAC contract signs every Bravado surface.
 
-## 1. Set up access
+<Steps>
+  <Step title="Create a Data API key">
+    Sign up at the [console](https://console.bravadotrade.com/signup), open **Endpoints**, and set up
+    the **Data API** endpoint. Under its **API keys** tab, create a credential — it carries
+    `analytics.read`. Copy the key id and secret; the secret is shown once. Set them as
+    `BRAVADO_API_KEY` and `BRAVADO_API_SECRET` in your server environment, never in browser code, a
+    URL or source control.
+  </Step>
+  <Step title="Sign a request">
+    Every call is signed with HMAC-SHA256. The signed payload is four fields joined with newlines —
+    `timestamp`, `UPPERCASE_METHOD`, the canonical path with sorted query, and the `sha256` hex of the
+    body (the empty string for a bodyless `GET`) — sent **hex-encoded** in `X-BRAVADO-SIGNATURE`. Use
+    the drop-in helper from [Authentication](/authentication); don't hand-roll it.
+  </Step>
+  <Step title="Make your first call">
+    Hit a simple Data API read. The leaderboard below returns the 30-day PnL ranking across covered
+    wallets. You get back a `200`, the ranked results, and rate-limit headers telling you where you
+    stand. The call costs **1 credit**.
+  </Step>
+</Steps>
 
-1. [Create an account](https://console.bravadotrade.com/signup) or [log in](https://console.bravadotrade.com/login).
-2. Open **Endpoints** and set up the **Data API** endpoint. One endpoint per product per organisation.
-3. Under its **API keys** tab, click **Create credential**. The key carries `analytics.read`. Save the secret when it is shown; it is not displayed again.
-4. Set `BRAVADO_API_KEY` and `BRAVADO_API_SECRET` in your server environment. Never put the secret in browser code, a URL or source control.
+## Read your first data
 
-## 2. Sign and send a request
-
-Every request carries three headers: the public key, a millisecond timestamp and an HMAC-SHA256 signature of `timestamp\nMETHOD\npath\nsha256(body)`. For a GET the body hash is the empty-body constant. Save the file, then run it with your environment variables set.
+The TypeScript and Python examples use the signing helpers from
+[Authentication](/authentication) (`bravado-auth.mjs` / `bravado_auth`) so the canonical path and
+body hash are computed correctly every time. The cURL example signs inline with `openssl`.
 
 <CodeGroup>
 
-```javascript Node.js
-import { createHash, createHmac } from "node:crypto";
+```bash cURL
+TS=$(($(date +%s) * 1000))
+METHOD="GET"
+CPATH="/trader-analytics/leaderboard"
+BODY_HASH=$(printf "" | openssl dgst -sha256 | awk '{print $2}')          # sha256 of empty body
+PAYLOAD=$(printf "%s\n%s\n%s\n%s" "$TS" "$METHOD" "$CPATH" "$BODY_HASH")
+SIG=$(printf "%s" "$PAYLOAD" | openssl dgst -sha256 -hmac "$BRAVADO_API_SECRET" | awk '{print $2}')
 
-const key = process.env.BRAVADO_API_KEY;
-const secret = process.env.BRAVADO_API_SECRET;
-if (!key || !secret) throw new Error("Set BRAVADO_API_KEY and BRAVADO_API_SECRET");
+curl -s "https://partner-api.bravadotrade.com$CPATH" \
+  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
+  -H "X-BRAVADO-TIMESTAMP: $TS" \
+  -H "X-BRAVADO-SIGNATURE: $SIG"
+```
 
-const path = "/trader-analytics/leaderboard";
-const timestamp = String(Date.now());
-const bodyHash = createHash("sha256").update("").digest("hex");
-const payload = [timestamp, "GET", path, bodyHash].join("\n");
-const signature = createHmac("sha256", secret).update(payload).digest("hex");
+```typescript TypeScript
+import { bravadoFetch } from "./bravado-auth.mjs"; // from Authentication
 
-const res = await fetch(`https://partner-api.bravadotrade.com${path}`, {
-  headers: {
-    "X-BRAVADO-API-KEY": key,
-    "X-BRAVADO-TIMESTAMP": timestamp,
-    "X-BRAVADO-SIGNATURE": signature,
-  },
-});
+const res = await bravadoFetch(
+  "https://partner-api.bravadotrade.com/trader-analytics/leaderboard"
+);
 console.log(res.status, res.headers.get("x-ratelimit-remaining"));
 const body = await res.json();
 console.log(body.results?.slice(0, 3));
 ```
 
 ```python Python
-import hashlib, hmac, os, time, requests
+from bravado_auth import session as http  # from Authentication
 
-key = os.environ["BRAVADO_API_KEY"]
-secret = os.environ["BRAVADO_API_SECRET"]
-
-path = "/trader-analytics/leaderboard"
-timestamp = str(int(time.time() * 1000))
-body_hash = hashlib.sha256(b"").hexdigest()
-payload = "\n".join([timestamp, "GET", path, body_hash])
-signature = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()
-
-res = requests.get(
-    f"https://partner-api.bravadotrade.com{path}",
-    headers={
-        "X-BRAVADO-API-KEY": key,
-        "X-BRAVADO-TIMESTAMP": timestamp,
-        "X-BRAVADO-SIGNATURE": signature,
-    },
-    timeout=30,
-)
+res = http.get("https://partner-api.bravadotrade.com/trader-analytics/leaderboard")
+res.raise_for_status()
 print(res.status_code, res.headers.get("x-ratelimit-remaining"))
 print(res.json()["results"][:3])
 ```
 
 </CodeGroup>
 
-A `200` returns the 30-day PnL leaderboard. The call costs 1 API credit. Query parameters are part of the signed path when present; the helpers on [request signing examples](/authentication-examples) canonicalise them for you, so start from those for anything beyond a bare path.
+<Note>
+  **Same key, different venue.** The signing contract is identical across the Data API. To read a
+  live Kalshi order book, point the same helper at the native pass-through — e.g.
+  `…/market-data/v1/native/markets/<ticker>/orderbook?depth=10` (Kalshi data grant required). See the
+  [Kalshi quickstart](/kalshi/quickstart).
+</Note>
 
-## 3. Check your usage
+## Check your usage
 
-Open **Usage** in the same Console organisation that owns the key. The call appears under the Data API with its credit. Usage is batched; allow about a minute, then refresh.
+Open **Usage** in the same console organisation that owns the key. The call appears under the Data
+API with its credit. Usage is batched; allow about a minute, then refresh.
 
-## 4. Pick your next product
+## What next
 
-- **Data API**: the [trader analytics reference](/api/analytics/overview) and [Combos Data](/api/combos-data/overview) use this same credential.
-- **Market Data**: set up the Market Data endpoint on a paid plan and follow [Live Trades](/api/market-data/trade-feed) for a signed WebSocket connection. A Data API key does not open streams.
-- **Trade API**: the [Trade quickstart](/quickstart-trade) places a first order with a Trade credential.
-- **MCP Server**: connect Claude or another client with OAuth, no API key, in [MCP Server](/products/mcp-server).
+<CardGroup cols={2}>
+  <Card title="Wallet analytics" icon="chart-line" href="/api/analytics/overview">
+    PnL, positions, leaderboards, trade logs and tax statements — all on this credential.
+  </Card>
+  <Card title="Go live" icon="wifi" href="/products/market-data">
+    Set up Market Data on a paid plan and stream order books and trades over a signed WebSocket.
+  </Card>
+  <Card title="Query the past" icon="clock-rotate-left" href="/kalshi/historical-depth">
+    Rebuild books at a point in time, or pull a bounded Parquet export.
+  </Card>
+  <Card title="Connect an agent" icon="robot" href="/products/mcp-server">
+    Give Claude or another MCP client OAuth access to Bravado's analytics tools.
+  </Card>
+</CardGroup>
 
 ## Troubleshooting
 
-- **401:** check the matching key and secret, current millisecond timestamp (within 30 s of server time) and the exact signed path. A Trade or Market Data key is refused here; the Data API needs its own credential.
-- **403:** the key lacks `analytics.read` or the organisation lacks the venue. Creating an endpoint does not grant scopes.
-- **402:** the organisation's credit ceiling is reached. See [API credits](/api-credits).
-- **429:** rate limit; respect `Retry-After`.
+| Status | Meaning |
+| --- | --- |
+| `401` | Key/secret mismatch, a timestamp outside ~30 s of server time, or a signed path that doesn't match the request. A Market Data key is refused here — the Data API needs its own credential. |
+| `403` | The key lacks `analytics.read`, or the organisation lacks the venue grant. Creating an endpoint does not grant scopes or venues. |
+| `402` | The organisation's credit ceiling is reached. See [API credits](/api-credits). |
+| `429` | Rate limit — respect `Retry-After`. |
