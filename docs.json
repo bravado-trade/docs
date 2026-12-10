@@ -48,7 +48,7 @@
         "tab": "Kalshi",
         "groups": [
           {
-            "group": "Kalshi",
+            "group": "Overview",
             "pages": [
               "kalshi/overview",
               "kalshi/quickstart",
