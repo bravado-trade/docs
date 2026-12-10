@@ -1,116 +1,101 @@
 ---
 title: "Idempotency"
 sidebarTitle: "Idempotency"
-description: "Full semantics of Idempotency-Key on the Bravado API: format, retention, replay behavior, and conflict handling."
-icon:
-  name: "refresh-cw"
-  library: "lucide"
+description: "Data API reads are idempotent by nature. Idempotency-Key makes a retry after an unknown outcome exactly safe: the same result, and no second charge."
+icon: "arrows-rotate"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+The Data API is read-only, so every request is naturally idempotent — fetching the same window twice
+changes nothing. What `Idempotency-Key` adds is a guarantee for the one case that is otherwise
+ambiguous: a request whose outcome you **never saw**, because a connection dropped or the edge returned
+an HTML 504. Send the retry under the same key and Bravado returns the original result rather than
+re-running the work or charging a second credit.
 
-
-Every mutating request to Bravado (`POST`, `PATCH`, `DELETE`) requires an `Idempotency-Key` header. This lets you safely retry after network failures without creating duplicate orders, cancellations, withdrawals, or copy-trade subscriptions.
+<Note>
+  You rarely need to set a key by hand for a plain read. Reach for it on expensive calls — a wide
+  `run_sql`, a large history window — where you want a dropped response to cost nothing on retry.
+</Note>
 
 ## Key format
-
-- Send `Idempotency-Key: <uuid>` where `<uuid>` is a UUID v4.
-- Generate a fresh UUID for every distinct logical operation.
-- Reuse the same UUID only when retrying a request that failed with a network error or timeout.
-- Keys are 36 characters and must match the UUID v4 canonical format.
 
 ```text
 Idempotency-Key: e4b9c1a2-38df-4f77-a3c5-012bd9e8f231
 ```
 
+- A **UUID v4**, 36 characters, canonical format.
+- One fresh UUID per distinct logical request.
+- The **same** UUID only when retrying *that* request after an unknown outcome.
+
 ## Scope
 
-Idempotency keys are scoped to your API key. The same UUID sent under a different token is a different key.
+A key is scoped to both your API key and the target endpoint. The same UUID sent under a different
+credential, or to a different endpoint, is a different operation — so there is no collision risk across
+accounts or surfaces.
 
-Keys are also scoped to the target endpoint. The same UUID sent to two different endpoints is treated as two separate operations.
+## Replay behaviour
+
+A retry that matches a prior request within the retention window returns the original response exactly:
+
+- The same body and the same HTTP status.
+- An `Idempotent-Replayed: true` header.
+- No second execution, and **no second credit charged**.
 
 ## Retention window
 
-Idempotency keys are retained on the Bravado side for a bounded window. Retries received within the window return the original response with `Idempotent-Replayed: true` set. Retries received after the window has expired are treated as a fresh request and can create a new operation.
+Keys are retained for a bounded window. A retry inside the window replays the original response; a retry
+after it has expired is treated as a fresh request and metered again.
 
-{/* TODO: Confirm the exact retention window (24h, 7d, 30d?). Document the header emitted when a key has expired so clients can distinguish expiration from a genuine new request. */}
+## Conflicting reuse
 
-## Replay behavior
-
-On a successful match against a prior request:
-
-- The response body is exactly the original response.
-- The HTTP status is the original status.
-- The response includes `Idempotent-Replayed: true`.
-- No new operation is executed.
-
-## Conflicting payloads
-
-If you reuse an idempotency key but change the request body, Bravado returns:
+Reuse a key with different request parameters and Bravado refuses it rather than guess which you meant:
 
 ```http
 HTTP/1.1 409 Conflict
-Content-Type: application/json
 
-{"error": "idempotency_key_conflict", "message": "Request body differs from the original request for this key."}
+{ "error": "idempotency_key_conflict",
+  "message": "Request parameters differ from the original request for this key." }
 ```
 
-Rules:
+Generate a new UUID for every genuinely new request.
 
-- Do not reuse a key for a semantically different operation.
-- Do generate a new UUID for each new intended operation.
+## When to retry under the same key
 
-## When to retry
-
-Retry with the same key when:
-
-- The network dropped mid-request and you never received a response.
-- You received a `5xx` response.
-- You received a `429` with `Retry-After` (retry after honoring the header).
-
-Do not retry with the same key when:
-
-- You received a `4xx` response other than `429`. Fix the request first, then submit with a new key.
-- Enough time has passed that the key may have expired (see retention window above).
+| Situation | Retry same key? |
+| --- | --- |
+| Connection dropped before any response | **Yes** — outcome unknown |
+| Code-less `502`/`503`/`504` with an HTML body (edge rewrite) | **Yes** — [unknown outcome](/reference/errors#the-edge-rewrites-every-5xx) |
+| `5xx` with a JSON body | **Yes**, with backoff |
+| `429` | Yes, after honouring `Retry-After` |
+| Any other `4xx` | **No** — fix the request, use a new key |
 
 ## Example
 
-Placing an order with retry-safe idempotency:
+A safe retry of an expensive read whose outcome may be lost in transit:
 
 ```python
-from bravado_auth import session as http, BravadoAuth
-import requests
-import uuid
-import time
+import uuid, time, requests
+from bravado_auth import session as http
 
-url = "https://partner-api.bravadotrade.com/v2/trade/order"
+url = "https://partner-api.bravadotrade.com/trader-analytics/traders/0xabc…/statements/r1"
 key = str(uuid.uuid4())
-payload = {"symbol": "71321...", "side": "buy", "type": "MARKET", "quote_amount": "10"}
 
 for attempt in range(3):
     try:
-        r = http.post(
-            url,
-            json=payload,
-            headers={
-                "Idempotency-Key": key,
-                "Content-Type": "application/json",
-            },
-            timeout=10,
-        )
+        r = http.get(url, params={"limit": 5000},
+                     headers={"Idempotency-Key": key}, timeout=20)
         if r.status_code < 500:
             break
     except requests.exceptions.RequestException:
-        pass
+        pass                      # outcome unknown — retry the same key
     time.sleep(2 ** attempt)
 
-print(r.status_code, r.headers.get("Idempotent-Replayed"), r.json())
+print(r.status_code, r.headers.get("Idempotent-Replayed"))
 ```
 
-The same `key` is reused across all three attempts. If the first attempt landed and the response was lost, the retry returns the same order with `Idempotent-Replayed: true`.
+The same `key` rides every attempt. If the first landed but its response was lost, the retry returns the
+original rows with `Idempotent-Replayed: true` and costs nothing extra.
 
 ## Related
 
-- [Rate limits](/reference/rate-limits) for the retry policy that pairs with idempotency.
-- [Error reference](/reference/errors) for the error responses you may see on retry.
-- [Safe retries with Idempotency-Key](/guides/safe-retries-idempotency) for a full worked guide.
+- [Errors](/reference/errors) — why an HTML 504 is an unknown outcome, not a failure
+- [Rate limits](/reference/rate-limits) — the backoff policy that pairs with idempotency

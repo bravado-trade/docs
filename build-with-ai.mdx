@@ -1,48 +1,42 @@
 ---
 title: "Build with AI"
 sidebarTitle: "Build with AI"
-description: "Point your coding agents at the Bravado docs, use llms.txt, and integrate the Bravado MCP server for AI-native development."
-icon:
-  name: "sparkles"
-  library: "lucide"
+description: "Point a coding agent at the Bravado docs, feed a model llms.txt, and connect the hosted MCP server so an agent reads prediction-market data directly."
+icon: "sparkles"
 ---
 
-Bravado is built to be consumed by AI-native tooling. This page shows how to point a coding assistant, an autonomous agent, or an MCP-aware client at the Bravado docs and API.
+Bravado is built to be consumed by AI-native tooling. There are two distinct moves: give a **coding
+assistant** the full docs so it writes correct Bravado code, and give a **running agent** the hosted MCP
+server so it reads live data at inference time.
 
 ## Machine-readable docs
 
-Every page on this site is available as raw Markdown:
+Every page is available as raw Markdown, and the whole site as a single file:
 
-- Append `.md` to any docs URL to get the raw source. For example, `https://bravado.mintlify.app/quickstart.md`.
-- `https://bravado.mintlify.app/llms.txt` lists every page for LLM crawlers.
-- `https://bravado.mintlify.app/llms-full.txt` concatenates the entire docs site in one file, suitable for pasting into a long-context model.
+- Append `.md` to any docs URL for the raw source — e.g. `https://docs.bravadotrade.com/quickstart.md`.
+- [`https://docs.bravadotrade.com/llms.txt`](https://docs.bravadotrade.com/llms.txt) lists every page.
+- [`https://docs.bravadotrade.com/llms-full.txt`](https://docs.bravadotrade.com/llms-full.txt)
+  concatenates the entire site into one long-context file.
 
-Point Claude, Cursor, or any other assistant at either URL when you want it to have full context on Bravado without scraping.
+Every page also has a **Copy** control: *Copy page as Markdown*, *View as Markdown*, and *Open in
+ChatGPT* / *Open in Claude*.
 
-## Copy any page as Markdown or open in an assistant
+## Point a coding agent at Bravado
 
-Every page has a **Copy** button in the contextual menu. Options include:
-
-- **Copy page as Markdown** for pasting into a prompt.
-- **View as Markdown** to see the raw source in a new tab.
-- **Open in ChatGPT** to load the page into ChatGPT.
-- **Open in Claude** to load the page into Claude.
-
-## Pointing a coding agent at Bravado
-
-For **Cursor**, **Windsurf**, or **Claude Code**, add the docs to the workspace context:
+For **Cursor**, **Windsurf** or **Claude Code**, add the full docs to the workspace context so the agent
+has the entire data surface in-window when it generates code:
 
 ```text
-https://bravado.mintlify.app/llms-full.txt
+https://docs.bravadotrade.com/llms-full.txt
 ```
 
-The agent will then have the entire API surface, all concepts, and all guides in its context window when generating Bravado code.
+For a web assistant, use the per-page *Open in Claude* / *Open in ChatGPT* control on the specific page
+you want the model to reason about.
 
-For **ChatGPT** or **Claude web**, use the "Open in ChatGPT" / "Open in Claude" button on any specific page you need the model to reason about.
+## Connect the MCP server
 
-## MCP server
-
-Bravado hosts a **Model Context Protocol (MCP)** server so agent frameworks that speak MCP (Claude.ai, Claude Desktop, Claude Code, custom agent runtimes) can call Bravado tools directly without a REST wrapper.
+For agent frameworks that speak MCP — Claude.ai, Claude Desktop, Claude Code, custom runtimes — Bravado
+hosts a **read-only analytics server** so the agent reads live data without a REST wrapper.
 
 | | |
 | --- | --- |
@@ -50,40 +44,30 @@ Bravado hosts a **Model Context Protocol (MCP)** server so agent frameworks that
 | **Transport** | Streamable HTTP (stateless) |
 | **Auth** | OAuth 2.1 with PKCE and Dynamic Client Registration |
 
-For **Claude.ai** or **Claude Desktop**, add it as a custom connector using that URL. For **Claude Code**:
-
 ```bash
+# Claude Code
 claude mcp add --transport http bravado https://mcp.bravadotrade.com/mcp
 ```
 
-Start in the [Bravado Console](https://console.bravadotrade.com/endpoints/mcp). Your client opens Bravado’s authorization screen for you to sign in and approve the connection; no key is pasted into the client.
+For Claude.ai or Claude Desktop, add it as a custom connector with that URL. Your client opens Bravado's
+authorization screen to sign in and approve — **no key is pasted into the client**. The server exposes
+curated analytics tools plus a guarded `run_sql`; see the [MCP server reference](/products/mcp-server)
+for the full tool list, scopes and limits.
 
-The server is **read-only** and exposes analytics tools only:
+## Safety patterns for read-only agents
 
-- `get_leaderboard`, `get_trader_profile`, `get_trader_pnl_series`
-- `get_trader_positions`, `get_trader_trades`, `get_trader_categories`
-- `get_reconciliation_certificate`
-- `run_sql` for read-only queries against curated warehouse views
+The MCP surface is read-only by construction, so the risks are about cost and trust, not writes:
 
-<Note>
-  Trading is deliberately **not** on the MCP surface. Order placement, cancellation and copytrade subscriptions stay on the [Trade API](/products/trade-api) and [Copytrade API](/products/copytrade-api), where idempotency keys and notional caps apply. An agent that needs to trade should call those directly, with the safety patterns below.
-</Note>
-
-See the [MCP server reference](/products/mcp-server) for the full tool list, limits and authorization details.
-
-## Safety patterns for autonomous agents
-
-When wiring an agent to Bravado's trading endpoints:
-
-1. **Cap notional per tool call.** Enforce the cap in your tool wrapper, not the prompt.
-2. **Require idempotency at the tool layer.** Generate the UUID inside the tool. See [Idempotency](/reference/idempotency).
-3. **Sandbox first.** Test agents against a follower wallet with a small balance.
-4. **Log every call.** Every mutating call includes an idempotency key. Log per-agent, per-session for review.
-
-See the [AI agents use case](/use-cases/ai-agents) for a worked example.
+1. **Approve only connections you started.** The application name on the consent screen is self-declared
+   and not verified by Bravado.
+2. **Budget `run_sql`.** It is metered in bytes scanned; prefer a curated tool where one fits, and read
+   the byte figure each result reports to pace the agent. See [Rate limits](/reference/rate-limits).
+3. **Parse numbers as decimals, render unknown as unknown.** A float corrupts PnL; a `0` substituted for
+   an unknown states something false. See [Numeric conventions](/reference/numeric-conventions).
+4. **Review active connections.** Revoke anything unfamiliar from **Connected applications** in the
+   [Console](https://console.bravadotrade.com).
 
 ## Related
 
-- [AI agents use case](/use-cases/ai-agents)
-- [Idempotency](/reference/idempotency)
-- [Authentication](/authentication)
+- [MCP server](/products/mcp-server) · [AI agents](/use-cases/ai-agents)
+- [Authentication](/authentication) · [Data API](/products/data-api)

@@ -1,70 +1,64 @@
 ---
-title: "Versioning and Deprecation Policy"
+title: "Versioning"
 sidebarTitle: "Versioning"
-description: "How the Bravado API is versioned, how long each version is supported, and the notice period before deprecation."
-icon:
-  name: "git-branch"
-  library: "lucide"
+description: "How the Data API is versioned, what counts as a breaking change, and the headers and notice period that precede any removal."
+icon: "code-branch"
 ---
 
-Bravado versions its APIs in the URL path. Today, all endpoints live under `/v2/`.
+Bravado versions in the URL path. The trader-analytics surface is unversioned (`/trader-analytics/…`);
+the newer read products are explicitly versioned (`/v2/data/combos/…`). Both follow the same
+compatibility policy below.
 
-## Current version
+## Additive-only within a version
 
-**v2** is the current stable version for the Trade API, Copytrade API, and combos. The Data API is unversioned in path and follows the same policy.
-
-## Backwards-compatibility guarantees
-
-Within a major version, Bravado makes only **additive** changes:
+Inside a version, Bravado ships only **backward-compatible** changes:
 
 - New endpoints.
-- New optional request fields.
+- New optional query parameters.
 - New response fields.
-- New allowed values on existing enums, only when the semantic change is safe for existing clients.
-- New response headers.
-- New HTTP status codes on new failure modes.
+- New enum values, where the addition is safe for existing clients.
+- New response headers, and new status codes on new failure modes.
 
-Breaking changes within a major version are not shipped. If a breaking change is required, a new major version is introduced (for example, `v3`).
+A client must therefore **tolerate unknown fields** — ignore a response key it does not recognise rather
+than reject the payload. That single habit is what lets the surface grow without breaking you.
 
-## What is considered breaking
+## What counts as breaking
 
-- Removing an endpoint.
-- Removing a request or response field.
-- Changing the type of a request or response field.
-- Making an optional request field required.
-- Changing the semantics of an existing field.
+These never happen inside a version; they require a new one:
+
+- Removing an endpoint, parameter or response field.
+- Changing a field's type, or making an optional parameter required.
+- Changing the meaning of an existing field.
 - Removing an enum value.
 
-## Deprecation policy
+<Note>
+  A field's *meaning* changing is breaking even when its name and type do not — which is why a semantic
+  change ships as a new field plus a [changelog](/reference/changelog) entry, not a quiet
+  reinterpretation. The 2026-12-10 leaderboard fee-scope change is the worked example.
+</Note>
 
-When an endpoint or field is scheduled for removal in a future major version, Bravado:
+## Deprecation
 
-1. Announces the deprecation in the [Changelog](/reference/changelog).
-2. Emits a `Deprecation` and `Sunset` header on responses to the deprecated endpoint.
-3. Keeps the deprecated endpoint working for at least a notice period before removal.
+When a field or endpoint is scheduled for removal, Bravado:
 
-{/* TODO: Confirm the notice period (90 days? 180 days? 12 months?) and whether deprecated endpoints continue to be documented until sunset. */}
-
-## Deprecation headers
+1. Announces it in the [changelog](/reference/changelog).
+2. Emits `Deprecation` and `Sunset` headers on the affected responses.
+3. Keeps it working until the date carried in the `Sunset` header, with enough lead time to migrate.
 
 ```http
 HTTP/1.1 200 OK
 Deprecation: true
-Sunset: Wed, 01 Jan 2026 00:00:00 GMT
-Link: <https://bravado.mintlify.app/api/v3/some-endpoint>; rel="successor-version"
+Sunset: Wed, 01 Apr 2026 00:00:00 GMT
+Link: <https://docs.bravadotrade.com/…>; rel="successor-version"
 ```
 
-- `Deprecation` signals the endpoint is scheduled for removal.
-- `Sunset` gives the date after which the endpoint may return `410 Gone`.
-- `Link` with `rel="successor-version"` points to the replacement endpoint when one exists.
+- `Deprecation: true` — the endpoint or field is scheduled for removal.
+- `Sunset` — the date after which it may return `410 Gone`.
+- `Link … rel="successor-version"` — the replacement, when one exists.
 
-Client integrations should log warnings when `Deprecation: true` is observed and open a migration issue against the successor.
-
-## Version support horizon
-
-{/* TODO: Confirm the commitment to how long v2 will be supported after v3 GA. Common commitments are 12 or 24 months of co-support. */}
+Log a warning whenever you observe `Deprecation: true` and open a migration task against the successor.
 
 ## Related
 
-- [Changelog](/reference/changelog) for the dated list of changes and deprecations.
-- [Status and uptime](/reference/status) for platform incidents that may affect API behavior.
+- [Changelog](/reference/changelog) — the dated list of changes and deprecations
+- [Status](/reference/status) — incidents that may affect API behaviour

@@ -1,143 +1,131 @@
 ---
-title: "Bravado API Rate Limits, Backoff, and Retry Strategy"
-sidebarTitle: "Rate Limits"
-description: "Bravado enforces per-API-key rate limits. Learn your rate limit, how to handle 429 responses, and best practices for building resilient integrations."
-icon:
-  name: "gauge"
-  library: "lucide"
+title: "Rate limits"
+sidebarTitle: "Rate limits"
+description: "The per-key analytics rate bucket, the credit ceiling, the MCP query budget, and a backoff strategy that honours Retry-After."
+icon: "gauge-high"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+Every Data API key is metered two ways at once: a **request-rate bucket** and a **credit ceiling**.
+They fail differently — exceed the rate and you get a `429`; exhaust credits and you get a `402` — so
+handle each on its own.
 
+## The two limits
 
-Bravado enforces rate limits on a per-API-key basis to ensure fair and stable access for all integrations. Your specific limit is tied to your account tier and is visible in your account snapshot, you can retrieve it programmatically at any time without hitting a separate billing dashboard.
+| Limit | Scope | On exceeding |
+| --- | --- | --- |
+| `analytics` rate bucket | Per key, per rolling window | `429 Too Many Requests` with `Retry-After` |
+| Credit ceiling | Per organisation, per billing period | `402 CREDIT_LIMIT_REACHED` |
 
-## Finding your rate limit
+Each Data API call costs **1 credit**; bulk and byte-metered surfaces are priced separately. See
+[API Credits](/api-credits) for the per-product table.
 
-Call `GET /v2/trade/account` to retrieve your current API key metadata, including your rate limit:
+Every response echoes your standing in the rate bucket:
 
 ```http
-GET /v2/trade/account HTTP/1.1
-X-BRAVADO-API-KEY: <public-key>
-X-BRAVADO-TIMESTAMP: <unix-ms>
-X-BRAVADO-SIGNATURE: <signature-for-this-request>
+X-RateLimit-Limit: 120
+X-RateLimit-Remaining: 118
+X-RateLimit-Reset: 1764547200
 ```
 
-The response includes an `api_key` object with a `rate_limit_per_min` field:
+Read `X-RateLimit-Remaining` to pace yourself rather than discovering the limit by hitting it.
 
-```json
-{
-  "api_key": {
-    "rate_limit_per_min": 120,
-    "key_prefix": "bvd_live_****",
-    "scopes": ["trade.read", "trade.execute"]
-  }
-}
-```
+## When you hit the rate limit
 
-In this example, your key is permitted 120 requests per minute across all Bravado endpoints combined.
-
-## When you hit the limit
-
-When you exceed your rate limit, Bravado responds with:
-
-- **HTTP status:** `429 Too Many Requests`
-- **Response header:** `Retry-After: <seconds>`, the number of seconds you must wait before retrying
-- **Response body:** `{"error": "rate limit exceeded"}`
+A `429` carries a `Retry-After` header — the number of seconds to wait before retrying.
 
 ```http
 HTTP/1.1 429 Too Many Requests
 Retry-After: 12
-Content-Type: application/json
 
-{"error": "rate limit exceeded"}
+{ "error": "rate limit exceeded" }
 ```
 
 <Warning>
-Never retry a 429 response immediately in a tight loop. Doing so will not succeed and may extend the window during which your key is rate limited.
+  Never retry a `429` immediately in a tight loop. It will not succeed and may extend the window during
+  which the key is limited.
 </Warning>
 
-## Retry strategy
+## When you exhaust credits
 
-The recommended approach is exponential backoff with jitter, with the `Retry-After` header taking precedence over any computed delay.
+A `402` means the organisation's credit ceiling for the period is spent. Retrying does not help —
+provision more credits or wait for the period to reset. Monitor consumption on the **Usage** page in
+the [Console](https://console.bravadotrade.com) rather than discovering it mid-run.
 
-**Python**
+```http
+HTTP/1.1 402 Payment Required
 
-```python
-import time
-import random
+{ "error": "CREDIT_LIMIT_REACHED" }
+```
+
+## Backoff with jitter
+
+Honour `Retry-After` first; fall back to exponential backoff with jitter when it is absent. Reads are
+idempotent, so a retry is always safe.
+
+<CodeGroup>
+
+```python Python
+import random, time
 
 def call_with_retry(fn, max_attempts=5):
     for attempt in range(max_attempts):
         resp = fn()
         if resp.status_code != 429:
             return resp
-        # Honour Retry-After if present; otherwise back off exponentially
         retry_after = int(resp.headers.get("Retry-After", 2 ** attempt))
-        jitter = random.uniform(0, 1)
-        time.sleep(retry_after + jitter)
-    raise Exception("Max retries exceeded")
+        time.sleep(retry_after + random.uniform(0, 1))
+    raise RuntimeError("Max retries exceeded")
 ```
 
-**JavaScript / Node.js**
-
-```javascript
+```javascript Node.js
 async function callWithRetry(fn, maxAttempts = 5) {
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const resp = await fn();
     if (resp.status !== 429) return resp;
-
     const retryAfter = parseInt(resp.headers.get("Retry-After") ?? String(2 ** attempt), 10);
-    const jitter = Math.random(); // 0–1 seconds
-    await new Promise((resolve) => setTimeout(resolve, (retryAfter + jitter) * 1000));
+    await new Promise((r) => setTimeout(r, (retryAfter + Math.random()) * 1000));
   }
   throw new Error("Max retries exceeded");
 }
 ```
 
+</CodeGroup>
+
 <Tip>
-Apply this wrapper to all mutating requests (`POST`, `DELETE`, `PATCH`). For read-only `GET` requests you can use a lighter strategy, a single retry after the `Retry-After` delay is usually sufficient.
+  A code-less `502`/`503`/`504` with an HTML body is an **unknown outcome** from the edge, not a
+  confirmed failure — retry it the same way. See [Errors](/reference/errors).
 </Tip>
-
-## Idempotency keys and safe retries
-
-All mutating requests should include an `Idempotency-Key` header. If your request times out or you receive a transient error before you know whether it succeeded, you can safely resend the identical request with the same key, Bravado will deduplicate it server-side and return the original result without creating a duplicate order or withdrawal.
-
-```http
-POST /v2/trade/order HTTP/1.1
-X-BRAVADO-API-KEY: <public-key>
-X-BRAVADO-TIMESTAMP: <unix-ms>
-X-BRAVADO-SIGNATURE: <signature-for-this-request>
-Idempotency-Key: 550e8400-e29b-41d4-a716-446655440000
-Content-Type: application/json
-```
-
-- Use **UUID v4** values to guarantee uniqueness across requests.
-- The same key is safe to reuse only for the same logical operation. Generate a new UUID for every distinct request.
-- Idempotency keys are scoped to your API key, so there is no collision risk across accounts.
-
-<Note>
-Idempotency keys protect against double-submission during network retries. They do not bypass rate limits, a deduplicated replay still counts as a request if the original already succeeded.
-</Note>
 
 ## MCP server limits
 
-The [MCP server](/products/mcp-server) is limited **per connection** (your partner account plus the specific OAuth client), not per IP. AI clients reach Bravado through shared egress addresses, so a per-IP limit would pool unrelated customers into one bucket and let the busiest of them throttle everyone else.
-
-Two limits apply:
+The [MCP server](/products/mcp-server) is limited **per connection** — your partner account plus the
+specific OAuth client — not per IP. AI clients reach Bravado through shared egress addresses, so a
+per-IP limit would pool unrelated customers into one bucket. Two limits apply:
 
 | Limit | Applies to | On exceeding |
 | --- | --- | --- |
-| Request rate | every MCP call | `429` with `Retry-After` |
-| Query budget (bytes scanned per hour) | `run_sql` only | the call is refused with a message naming the budget |
+| Request rate | Every MCP call | `429` with `Retry-After` |
+| Query budget (bytes scanned per hour) | `run_sql` only | The call is refused, naming the budget |
 
-The query budget exists because request counts do not describe cost. A single query can read tens of gigabytes to return ten rows, and only a budget denominated in bytes scanned can bound that. The purpose-built tools are unaffected by it, so an agent that hits the budget can keep working through them.
+The query budget exists because a request count does not describe cost: one `run_sql` query can scan
+tens of gigabytes to return ten rows, and only a byte budget can bound that. The curated tools are
+unaffected, so an agent that exhausts the budget keeps working through them. Every `run_sql` result
+reports how many bytes it actually read.
 
-Every `run_sql` result reports how many bytes it actually read, so an agent can pace itself rather than discovering the limit by hitting it.
+<Note>
+  **MCP calls carry a 10× credit multiplier** — each one costs 10 credits against the analytics bucket,
+  weighting it for the heavier analytics it runs. Size an agent's polling and batch loops accordingly.
+</Note>
 
 ## Best practices
 
-- **Batch cancellations**, use `DELETE /v2/trade/orders` (cancel-all) instead of looping individual cancel requests. A single call consumes one rate-limit slot regardless of how many open orders you have.
-- **Use strategies for high-frequency fills**, if you need many small orders placed at regular intervals, use the `interval_sec` field on execution strategies rather than calling the orders endpoint in a loop.
-- **Monitor proactively**, poll `GET /v2/trade/account` periodically to confirm your `rate_limit_per_min` hasn't changed and to detect unexpected spikes in your usage patterns.
-- **Share limits across threads**, if your integration is multi-threaded or runs multiple processes, coordinate request counting centrally (e.g. via a token-bucket in Redis) to avoid one thread consuming the budget of another.
+- **Request the largest page your use case allows** to minimise round trips. See [Pagination](/reference/pagination).
+- **Cache per wallet.** Data API responses are cheap to compute but not free; a 60 s cache removes most repeat load.
+- **Coordinate across threads.** If your integration is multi-process, count requests centrally (e.g. a token bucket in Redis) so one worker does not spend another's budget.
+- **Watch the headers, not the wall.** `X-RateLimit-Remaining` and a `run_sql` byte figure let you slow down before a limit, not after.
+
+## Related
+
+- [API Credits](/api-credits) — per-product credit cost
+- [Errors](/reference/errors) — the full status table
+- [Idempotency](/reference/idempotency) — retrying an unknown outcome safely

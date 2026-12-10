@@ -1,9 +1,117 @@
 ---
-title: "Python integrations"
+title: "Python"
 sidebarTitle: "Python"
-description: "Use signed HTTP requests to connect Python applications to Bravado."
+description: "A signed Data API client for Python: the BravadoAuth requests session, Decimal parsing, and per-product calls."
+icon: "python"
 ---
 
-The official Python SDK is still in development. Use the [signed Python client example](/authentication-examples) with `requests`, or the dependency-free [Trade quickstart](/quickstart-trade).
+The Python client is the `BravadoAuth` session from [Authentication](/authentication-examples#python) —
+a `requests.Session` that signs every call, refuses non–Partner-API origins, and declines redirects.
+Run it server-side; the signing secret must stay out of client code.
 
-Create a public key and secret in [Console](https://console.bravadotrade.com/endpoints). Store both server-side as `BRAVADO_API_KEY` and `BRAVADO_API_SECRET`. A generated OpenAPI client also needs a per-request HMAC signing hook; supplying the public key alone is not sufficient.
+## Install
+
+```bash
+pip install requests
+```
+
+Save `bravado_auth.py` from [Authentication](/authentication-examples#python) beside your script. It
+exposes a ready-signed `session`.
+
+## A typed client
+
+```python
+# bravado.py
+from decimal import Decimal
+import random, time
+from bravado_auth import session as http
+
+BASE = "https://partner-api.bravadotrade.com"
+
+def get(path: str, **params) -> dict:
+    for attempt in range(5):
+        r = http.get(f"{BASE}{path}", params=params)
+        if r.status_code == 200:
+            return r.json()
+        if r.status_code == 429:
+            wait = int(r.headers.get("Retry-After", 2 ** attempt))
+            time.sleep(wait + random.uniform(0, 1))         # reads are idempotent — safe to retry
+            continue
+        r.raise_for_status()
+    raise RuntimeError("Max retries exceeded")
+```
+
+<Warning>
+  Wrap numeric fields in `Decimal`, never `float`. Parsing `"1234567.890123"` as a float silently
+  rounds it. See [Numeric conventions](/reference/numeric-conventions).
+</Warning>
+
+## First call
+
+```python
+profile = get("/trader-analytics/traders/0xabc…", window="30d")
+print(Decimal(profile["realized_pnl"]).quantize(Decimal("0.01")))   # exact
+```
+
+## Per-product examples
+
+<CodeGroup>
+
+```python Leaderboard
+board = get("/trader-analytics/leaderboard",
+            window="30d", sort="realized_pnl", limit=20)
+for row in board["traders"]:
+    print(row["address"], Decimal(row["realized_pnl"]))
+```
+
+```python Positions
+positions = get("/trader-analytics/traders/0xabc…/positions", limit=100, offset=0)
+print(positions["total"], positions["has_more"])
+```
+
+```python Combos data
+combos = get("/v2/data/combos/trades", limit=100)
+```
+
+```python Perps data
+funding = get("/perps/funding/compare", symbol="BTC")
+```
+
+</CodeGroup>
+
+## Paging history
+
+Pass the response's cursor fields back until `next_cursor` is empty. See
+[Pagination](/reference/pagination).
+
+```python
+cursor, trades = {}, []
+while True:
+    page = get("/trader-analytics/traders/0xabc…/trades", limit=500, **cursor)
+    trades.extend(page["trades"])
+    if not page["next_cursor"]:
+        break
+    cursor = {"cursor_ts": page["next_cursor"], "cursor_block": page["next_cursor_block"]}
+    for src, dst in (("next_cursor_log_idx", "cursor_log_idx"), ("next_cursor_tx", "cursor_tx"),
+                     ("next_cursor_token", "cursor_token"), ("next_cursor_condition", "cursor_condition")):
+        if src in page:
+            cursor[dst] = page[src]
+```
+
+## Credentials per user
+
+For a master or per-user key, pass a matching pair rather than relying on the environment default:
+
+```python
+from bravado_auth import BravadoAuth
+r = http.get(f"{BASE}/trader-analytics/leaderboard",
+             auth=BravadoAuth(public_key, matching_secret))
+```
+
+Never pair one credential's public key with another's secret.
+
+## Related
+
+- [TypeScript](/sdk/typescript) — the same client with `bravadoFetch`
+- [Authentication](/authentication-examples#python) — the `BravadoAuth` session
+- [Idempotency](/reference/idempotency) — retrying an unknown outcome under one key

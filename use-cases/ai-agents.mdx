@@ -1,87 +1,78 @@
 ---
-title: "AI Agents Trading Prediction Markets"
+title: "Developers & AI agents"
 sidebarTitle: "AI agents"
-description: "Give AI agents programmatic access to prediction market trading with the Bravado APIs and MCP server."
-icon:
-  name: "brain"
-  library: "lucide"
+description: "Give an AI agent grounded, read-only access to prediction-market data — curated MCP tools, a guarded SQL surface, and a REST layer with exact numerics and disclosed unknowns."
+icon: "robot"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
-
-
-## The problem
-
-Autonomous agents (LLM-driven or otherwise) that trade prediction markets need three things at once: a clean market data feed, a safe execution surface with strong idempotency guarantees, and a way to reason about wallet state without ambiguity. Wiring an agent to Polymarket's raw contracts requires custom code to smooth all three.
-
-## What Bravado provides
-
-- **Semantic endpoints.** Every action an agent might want (place order, get positions, look up a market, compute PnL) is a single REST call with typed request and response.
-- **Idempotency.** Every mutating call requires an `Idempotency-Key` header. Agents that retry on failure cannot double-execute. See [Idempotency](/reference/idempotency).
-- **Machine-readable docs.** `llms.txt` and `llms-full.txt` are published so any code-generation agent can consume the full API surface without scraping.
-- **Hosted MCP server.** For agent frameworks that speak the Model Context Protocol, Bravado hosts a read-only analytics server at `https://mcp.bravadotrade.com/mcp`, authorized with OAuth 2.1. See the [MCP server reference](/products/mcp-server).
-
-
-## APIs used
-
-| API | What the agent uses it for |
-| --- | --- |
-| [Trade API](/products/trade-api) | Placing and cancelling orders, reading positions and balances, so the agent can act on a decision |
-| [Data API](/products/data-api) | Wallet history, PnL, and leaderboards that give the agent grounded context before it trades |
-| [UMA API](/products/uma-api) | Resolution state, so an agent does not treat a concluded event as a settled, redeemable position |
+An agent reasoning about prediction markets needs data it can trust the shape of: grounded wallet
+history, leaderboards and resolution state, with numbers that do not drift and unknowns that are marked
+rather than guessed. Bravado provides that as **read-only** surfaces an agent can call directly — the
+hosted [MCP server](/products/mcp-server) for native tool-calling, and the [Data API](/products/data-api)
+for a REST integration.
 
 <Note>
-  The UMA API endpoint reference is still being written. Until it lands, resolution state has to be inferred from position data. See [UMA API](/products/uma-api).
+  Every surface here is read-only. The data layer never trades on an agent's behalf — it grounds the
+  agent's reasoning. That is the safety model, not a limitation to work around.
 </Note>
+
+## What Bravado gives an agent
+
+- **Semantic tools.** The MCP server exposes leaderboards, profiles, PnL, positions, trades and
+  categories as curated tools whose numbers are reconciled — the agent calls `get_trader_profile`, not a
+  raw query it has to get right.
+- **A guarded SQL escape hatch.** `run_sql` reads curated views that already apply Bravado's accuracy
+  rules, capped on rows, time and bytes scanned. Base tables are unreachable.
+- **OAuth, not a pasted key.** The agent authorizes through a human consent screen; a token is
+  audience-bound to the MCP server and cannot be replayed elsewhere. See
+  [authorization](/products/mcp-server#authorization).
+- **Machine-readable docs.** `llms.txt` and `llms-full.txt` let a code-generation agent consume the full
+  surface without scraping. See [Build with AI](/build-with-ai).
+
+## Surfaces
+
+| Surface | Use it for | Auth |
+| --- | --- | --- |
+| [MCP server](/products/mcp-server) | Native tool-calling from Claude and MCP clients | OAuth 2.1 |
+| [Data API](/products/data-api) | A REST integration your agent framework wraps | HMAC (`analytics.read`) |
+| [UMA resolution](/products/uma-api) | So an agent does not treat a concluded event as settled, redeemable money | HMAC / stream |
 
 ## Worked example
 
-An LLM tool-calling function that lets an agent evaluate a market and place a scaled position:
+A read-only tool an agent can call to vet a wallet before reasoning about it — grounded, idempotent, and
+cheap to retry:
 
 ```python
-from bravado_auth import session as http, BravadoAuth
-import os, uuid, requests
+from bravado_auth import session as http
+BASE = "https://partner-api.bravadotrade.com"
 
-API = "https://partner-api.bravadotrade.com"
-H = {"Content-Type": "application/json"}
-
-def place_scaled_order(symbol: str, side: str, confidence: float, max_notional_usd: float):
-    """Tool an agent can call.
-    confidence: 0.0 to 1.0. Higher confidence -> larger position, up to max_notional_usd.
-    """
-    notional = str(round(max_notional_usd * confidence, 2))
-
-    r = http.post(
-        f"{API}/v2/trade/order",
-        headers={**H, "Idempotency-Key": str(uuid.uuid4())},
-        json={
-            "symbol": symbol,
-            "side": side,
-            "type": "MARKET",
-            "quote_amount": notional,
-        },
-    )
-    r.raise_for_status()
-    return r.json()
-
-def get_position(symbol: str):
-    """Agent can inspect its own state."""
-    r = http.get(f"{API}/v2/trade/positions", headers=H, params={"symbol": symbol})
-    r.raise_for_status()
-    return r.json()
+def vet_trader(address: str, window: str = "30d") -> dict:
+    """Tool an agent can call. Read-only; safe to retry on an unknown outcome."""
+    p = http.get(f"{BASE}/trader-analytics/traders/{address}", params={"window": window}).json()
+    return {
+        "realized_pnl": p["realized_pnl"],   # decimal string — parse exactly
+        "win_rate": p["win_rate"],
+        "trades": p["trade_count"],
+        "max_drawdown": p["max_drawdown"],
+    }
 ```
 
-Register these as tools with the agent framework (LangChain, OpenAI function-calling, Anthropic tool use, etc.) and constrain `max_notional_usd` at the tool boundary so the agent cannot exceed a budget per action.
+Register it with your agent framework (Anthropic tool use, LangChain, OpenAI function-calling). For a
+Claude-native integration, skip the wrapper entirely and connect the [MCP server](/products/mcp-server),
+which exposes the equivalent as `get_trader_profile`.
 
 ## Safety patterns
 
-- **Per-tool notional caps.** Enforce dollar limits at the tool layer, not in the agent's prompt.
-- **Dry-run mode.** Route to a test wallet or a preview endpoint during development.
-- **Cooldowns and daily caps.** Reject tool calls that exceed a rolling limit.
-- **Full audit trail.** Every mutating call has an idempotency key. Log them per agent session for post-hoc review.
+- **Budget `run_sql`.** It is metered in bytes scanned; prefer a curated tool where one fits, and read
+  the per-result byte figure to pace the agent rather than discovering the budget by hitting it.
+- **Approve only connections you started.** The consent-screen application name is self-declared and not
+  verified by Bravado.
+- **Parse decimals; render unknown as unknown.** A float corrupts PnL, and a `0` substituted for an
+  unknown states something false. See [Numeric conventions](/reference/numeric-conventions).
+- **Retry unknown outcomes, not failures.** A code-less edge `504` is unknown — reads are idempotent, so
+  retry it; a structured `4xx` is a real error to fix. See [Errors](/reference/errors).
 
 ## Related
 
-- [Build with AI](/build-with-ai)
-- [Idempotency](/reference/idempotency)
-- [Trade API reference](/api/trade/overview)
+- [MCP server](/products/mcp-server) · [Build with AI](/build-with-ai)
+- [Data API](/products/data-api) · [Algorithmic trading bots](/use-cases/algorithmic-trading-bots)

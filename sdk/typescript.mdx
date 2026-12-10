@@ -1,111 +1,116 @@
 ---
-title: "Bravado TypeScript SDK"
+title: "TypeScript"
 sidebarTitle: "TypeScript"
-description: "Install and use the typed Bravado TypeScript SDK for the Trade, Copytrade, and Data APIs."
-icon:
-  name: "braces"
-  library: "lucide"
+description: "A signed Data API client for Node.js: the bravadoFetch HMAC helper, a typed wrapper, and per-product calls that parse numbers as exact decimals."
+icon: "js"
 ---
 
-<Warning>
-  The official Bravado TypeScript SDK is in development. This page describes the planned surface. Generate a client from the OpenAPI spec if you need typed access today (see [SDK overview](/sdk/overview)).
-</Warning>
-
-{/* TODO: Confirm the npm package name (@bravado/sdk?), release timeline, and repository URL. */}
+The TypeScript client is `bravadoFetch` — the HMAC helper from
+[Authentication](/authentication-examples#node-js) — wrapped in a small typed layer. It runs
+server-side only: the signing secret must never reach a browser.
 
 ## Install
 
-```bash npm
-npm install @bravado/sdk
+Only a decimal library is required beyond Node's built-ins:
+
+```bash
+npm install decimal.js
 ```
 
-```bash pnpm
-pnpm add @bravado/sdk
-```
+Save `bravado-auth.mjs` from [Authentication](/authentication-examples#node-js) beside your code. It
+exports `bravadoFetch`, which signs the request, refuses any non–Partner-API origin, and disables
+redirect following.
 
-```bash yarn
-yarn add @bravado/sdk
-```
-
-## Initialize
+## A typed client
 
 ```typescript
-import { Bravado } from "@bravado/sdk";
+// bravado.ts
+import Decimal from "decimal.js";
+import { bravadoFetch } from "./bravado-auth.mjs";
 
-const bravado = new Bravado({
-  apiKey: process.env.BRAVADO_API_KEY!,
-});
+const BASE = "https://partner-api.bravadotrade.com";
+
+async function get<T>(path: string, params: Record<string, string> = {}): Promise<T> {
+  const url = new URL(BASE + path);
+  for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
+
+  for (let attempt = 0; ; attempt++) {
+    const resp = await bravadoFetch(url.toString());        // signs with BRAVADO_API_KEY/SECRET
+    if (resp.ok) return (await resp.json()) as T;
+    if (resp.status === 429 && attempt < 4) {
+      const wait = Number(resp.headers.get("Retry-After") ?? 2 ** attempt);
+      await new Promise((r) => setTimeout(r, (wait + Math.random()) * 1000));
+      continue;                                             // reads are idempotent — safe to retry
+    }
+    throw new Error(`${resp.status} ${(await resp.json()).error ?? resp.statusText}`);
+  }
+}
 ```
 
-Options:
+<Warning>
+  Parse numeric fields with `Decimal`, never `Number`. A balance like `"1234567.890123"` is corrupted by
+  a float. See [Numeric conventions](/reference/numeric-conventions).
+</Warning>
 
-- `apiKey` (required)
-- `baseUrl` (default `https://partner-api.bravadotrade.com`)
-- `timeoutMs` (default 10000)
-- `maxRetries` (default 3)
-
-## Place an order
+## First call
 
 ```typescript
-const order = await bravado.trade.placeOrder({
-  symbol: "71321045679252212594626385532706912750332728571942532289631379312455583992646",
-  side: "buy",
-  type: "MARKET",
-  quoteAmount: "10.00",
-});
-
-console.log(order.orderId, order.status);
+const profile = await get<{ realized_pnl: string; win_rate: string }>(
+  "/trader-analytics/traders/0xabc…", { window: "30d" },
+);
+console.log(new Decimal(profile.realized_pnl).toFixed(2)); // exact
 ```
 
-The SDK generates a UUID v4 for `Idempotency-Key` automatically. Pass an explicit key when you need to control retries yourself:
+## Per-product examples
 
-```typescript
-const order = await bravado.trade.placeOrder(
-  { symbol, side: "buy", type: "MARKET", quoteAmount: "10.00" },
-  { idempotencyKey: "e4b9c1a2-38df-4f77-a3c5-012bd9e8f231" },
+<CodeGroup>
+
+```typescript Leaderboard
+// Top traders by realized PnL over 30 days
+const board = await get<{ traders: { address: string; realized_pnl: string }[] }>(
+  "/trader-analytics/leaderboard", { window: "30d", sort: "realized_pnl", limit: "20" },
 );
 ```
 
-## Fetch analytics
-
-```typescript
-const pnl = await bravado.analytics.getTraderPnl("0xabc...");
-const leaderboard = await bravado.analytics.getLeaderboard({ window: "30d", limit: 20 });
+```typescript Positions
+// Open and closed positions, cost basis already computed
+const positions = await get<{ positions: unknown[]; total: number; has_more: boolean }>(
+  "/trader-analytics/traders/0xabc…/positions", { limit: "100", offset: "0" },
+);
 ```
 
-## Copy-trading
-
-```typescript
-const sub = await bravado.copytrade.subscribe({
-  leaderAddress: "0xabc...",
-  sizingMode: "proportional",
-  sizingFactor: "0.10",
-  maxNotionalPerFill: "100.00",
-});
-
-console.log(sub.subscriptionId);
+```typescript Combos data
+// Every combo settlement on Polymarket
+const combos = await get("/v2/data/combos/trades", { limit: "100" });
 ```
 
-## Error handling
+```typescript Perps data
+// Cross-venue funding comparison for one symbol
+const funding = await get("/perps/funding/compare", { symbol: "BTC" });
+```
+
+</CodeGroup>
+
+## Paging
+
+Follow the response's cursor or offset until it runs out — an absent next cursor means done. See
+[Pagination](/reference/pagination).
 
 ```typescript
-import { BravadoError, RateLimitError, ScopeError } from "@bravado/sdk";
-
-try {
-  await bravado.trade.placeOrder({ ... });
-} catch (err) {
-  if (err instanceof RateLimitError) {
-    // Retry-After honored automatically before this throws
-  } else if (err instanceof ScopeError) {
-    // 403 with the missing scope name available on err.requiredScope
-  } else if (err instanceof BravadoError) {
-    console.error(err.status, err.code, err.message);
-  }
+let offset = 0;
+const all = [];
+for (;;) {
+  const page = await get<{ positions: unknown[]; total: number }>(
+    "/trader-analytics/traders/0xabc…/positions", { limit: "1000", offset: String(offset) },
+  );
+  all.push(...page.positions);
+  if (offset + 1000 >= page.total) break;
+  offset += 1000;
 }
 ```
 
 ## Related
 
-- [SDK overview](/sdk/overview)
-- [Python SDK](/sdk/python)
-- [Idempotency](/reference/idempotency)
+- [Python](/sdk/python) — the same client with `requests`
+- [Authentication](/authentication-examples#node-js) — the `bravadoFetch` helper
+- [Rate limits](/reference/rate-limits) — the backoff this client implements

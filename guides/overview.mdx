@@ -1,118 +1,63 @@
 ---
-title: "Prediction Market API Guides"
+title: "Guides"
 sidebarTitle: "Overview"
-description: "Build on prediction markets with the Bravado API: trading bots, terminals, copy trading, analytics dashboards, and tax reporting for Polymarket."
-icon:
-  name: "book-open"
-  library: "lucide"
+description: "Get started with the Bravado data layer: one credential for trader analytics, live market data and historical depth across Polymarket and Predict.fun."
+icon: "book-open"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+Bravado is **the data layer for prediction markets**. One credential reads trader analytics, PnL,
+leaderboards, live order books and trades, and bounded historical depth — across venues, with one
+authentication model and one set of [numeric conventions](/reference/numeric-conventions). These guides
+get you from a key to your first grounded response, then point at the deeper build.
 
-
-Every guide here takes one job and walks it end to end, with requests you can run. They assume the [Bravado API](/introduction), which gives you order execution, copy trading, and wallet analytics across prediction markets through a single integration.
-
-For endpoint-level detail, field types, and response shapes, see the [API reference](/api/trade/overview).
-
-## Choose a venue
+## Pick a venue
 
 <CardGroup cols={2}>
   <Card title="Polymarket" icon="/logo/polymarket.png" href="/guides/polymarket">
-    Fully supported across every Bravado product. Every guide below works against it today.
+    The largest prediction market, on Polygon. Full data coverage — analytics, market data, tax and
+    historical depth.
   </Card>
-
   <Card title="Predict.fun" icon="/logo/predict-fun.png" href="/guides/predict-fun">
-    Supported for a subset of products. Coverage is being confirmed.
+    Core trader analytics and live order books, under the `/predict` path.
   </Card>
 </CardGroup>
 
-## Trading bots
+## First call in three steps
 
-**Automate execution on prediction markets with advanced order types.** Polymarket's own API accepts limit and market orders. Bravado adds TWAP, Iceberg, Pegged, and three stop variants, executed server-side so a strategy keeps running when your process does not. These guides cover placing orders, working large size into thin books, and building a bot that survives retries and restarts.
+<Steps>
+  <Step title="Create a key">
+    In the [Console](https://console.bravadotrade.com/endpoints), create a Data API key with the
+    **`analytics.read`** scope and your venue enabled. Set `BRAVADO_API_KEY` and `BRAVADO_API_SECRET`
+    server-side.
+  </Step>
+  <Step title="Sign a request">
+    Drop in the HMAC helper from [Authentication](/authentication-examples). It signs each call,
+    including retries.
+  </Step>
+  <Step title="Read a leaderboard">
+    ```bash
+    curl "https://partner-api.bravadotrade.com/trader-analytics/leaderboard?window=24h" \
+      -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
+      -H "X-BRAVADO-TIMESTAMP: <unix-ms>" \
+      -H "X-BRAVADO-SIGNATURE: <signature-for-this-request>"
+    ```
+  </Step>
+</Steps>
 
-<CardGroup cols={2}>
-  <Card title="Place an order" icon="arrow-left-right" href="/guides/place-an-order">
-    Your first order, then the same call shaped into each of the eight order types.
-  </Card>
-
-  <Card title="Build a trading bot" icon="bot" href="/guides/build-a-trading-bot">
-    A complete bot: signal, sizing, execution, and reconciliation on restart.
-  </Card>
-
-  <Card title="BTC 5m and 15m bot" icon="bitcoin" href="/guides/btc-5m-15m-bot">
-    Chainlink TWAP settlement, deterministic market discovery, and the fee math that decides the edge.
-  </Card>
-
-  <Card title="Stop-loss and take-profit" icon="trending-down" href="/guides/stop-loss-take-profit">
-    Protect a position with stops, brackets, and trailing exits.
-  </Card>
-
-  <Card title="Execute a large position" icon="layers" href="/guides/large-position-twap-iceberg">
-    TWAP and Iceberg for working size without moving the price against yourself.
-  </Card>
-
-  <Card title="Quote both sides" icon="split" href="/guides/quote-both-sides-split-merge">
-    Split collateral into a complete outcome set and make markets on both sides.
-  </Card>
-
-  <Card title="Safe retries" icon="refresh-cw" href="/guides/safe-retries-idempotency">
-    Idempotency keys, so a timeout never becomes a duplicate position.
-  </Card>
-</CardGroup>
-
-## Terminals
-
-**Build trading front ends for prediction markets.** A terminal has to show what a user holds, what it is worth, and how to act on it, in one place. These guides cover the four calls a terminal needs on load, rendering positions with cost basis already computed, and the state distinctions that cause support tickets when a UI gets them wrong.
+## What to build
 
 <CardGroup cols={2}>
-  <Card title="Build a trading terminal" icon="monitor" href="/guides/build-a-trading-terminal">
-    Order entry, portfolio, and discovery from a single API surface.
+  <Card title="Terminals" icon="display" href="/use-cases/terminals">
+    Live tape, order books and wallet panels from one integration.
   </Card>
-
-  <Card title="Display positions and PnL" icon="chart-line" href="/guides/display-positions-and-pnl">
-    Render holdings, cost basis, and realized versus unrealized correctly.
+  <Card title="Portfolio dashboards" icon="chart-pie" href="/use-cases/portfolio-dashboards">
+    Cumulative PnL, cost basis and category exposure on any wallet.
   </Card>
-
-  <Card title="Track order and strategy state" icon="list-checks" href="/guides/track-order-and-strategy-state">
-    Why a TWAP is missing from your open orders, and how to show it properly.
+  <Card title="Quant research" icon="flask" href="/use-cases/quant-research">
+    History, order-book observations and bounded historical depth for backtests.
   </Card>
-
-  <Card title="White-label sub-accounts" icon="users" href="/guides/white-label-sub-accounts">
-    Provision end users under a partner master key.
-  </Card>
-</CardGroup>
-
-## Copy trading
-
-**Mirror profitable traders automatically.** Polymarket has no native copy trading, so this exists only through Bravado. The engine handles fill detection and execution; what you build is the layer that decides who to follow and how much to size them.
-
-<CardGroup cols={2}>
-  <Card title="Track a whale wallet" icon="users-round" href="/guides/track-whale-wallet">
-    Find a trader worth following, check their record, then mirror their fills.
-  </Card>
-
-  <Card title="Copy-trading bot" icon="bot" href="/guides/copy-trading-bot-50-lines">
-    A follower service: selection filters, subscription, and supervision.
-  </Card>
-</CardGroup>
-
-## Analytics
-
-**Surface trader performance and market data.** Every figure is derived from on-chain settlement records replayed through a share-level FIFO cost-basis engine, and works on any public wallet without a funded account.
-
-<CardGroup cols={2}>
-  <Card title="Build a PnL leaderboard" icon="trophy" href="/guides/pnl-leaderboard">
-    Rank traders by realized PnL or volume, and render profiles that hold up.
-  </Card>
-</CardGroup>
-
-## Tax and accounting
-
-**Generate compliant reports from on-chain activity.** Positions end three different ways on a prediction market, and only one of them looks like a trade. These guides cover pulling dispositions that account for all three.
-
-<CardGroup cols={2}>
-  <Card title="Generate a tax statement" icon="receipt" href="/guides/us-tax-statement">
-    Form-8949-style dispositions, reconciliation, and export.
+  <Card title="Tax & accounting" icon="receipt" href="/use-cases/tax-accounting-tooling">
+    Per-disposition detail with a disclosure on every response.
   </Card>
 </CardGroup>
 
@@ -120,12 +65,19 @@ For endpoint-level detail, field types, and response shapes, see the [API refere
 
 Stated once here rather than repeated in every guide:
 
-- **Base URLs.** Trade, Copytrade, and Combos live under `https://partner-api.bravadotrade.com/v2/trade`. The Data API is at the root of the same host.
-- **Auth.** A fresh HMAC signature on each request, including retries. See [authentication](/authentication).
-- **Numbers are strings.** Prices, sizes, and PnL are JSON strings to preserve precision. Parse with a decimal type, never a float.
-- **Prices are probabilities.** `"0.62"` means 62 cents per share, valid range `0.001` to `0.999`.
-- **Mutations need an idempotency key.** Every write accepts `Idempotency-Key`. See [Safe retries](/guides/safe-retries-idempotency).
+- **Base URL.** `https://partner-api.bravadotrade.com`. Read products hang off it by prefix —
+  `/trader-analytics`, `/v2/data/combos`, `/perps`, `/uma`, `/market-data/v1`.
+- **Auth.** A fresh HMAC-SHA256 signature on every request, including retries. See [Authentication](/authentication).
+- **Numbers are strings.** Prices, sizes and PnL are JSON strings to preserve precision. Parse with a decimal type, never a float.
+- **Prices are probabilities.** `"0.62"` is 62 cents per share; the valid range is `0.001`–`0.999`.
+- **Unknown is never zero.** A value the source cannot determine is returned as explicitly unknown, with its reason.
+- **Retries are safe.** Reads are idempotent; an unknown edge `504` can be retried. See [Idempotency](/reference/idempotency).
 
 <Warning>
-  Examples read `$BRAVADO_API_KEY` from the environment. Never hardcode a token or commit one.
+  Examples read `$BRAVADO_API_KEY` from the environment. Never hardcode a key or commit a secret.
 </Warning>
+
+## Related
+
+- [Data API](/products/data-api) · [Market Data](/products/market-data) · [MCP server](/products/mcp-server)
+- [Errors](/reference/errors) · [Rate limits](/reference/rate-limits) · [SDKs](/sdk/overview)

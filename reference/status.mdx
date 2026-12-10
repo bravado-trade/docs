@@ -1,52 +1,54 @@
 ---
-title: "Status and Uptime"
-sidebarTitle: "Status and uptime"
-description: "Bravado API status page, uptime history, and incident notifications."
-icon:
-  name: "activity"
-  library: "lucide"
+title: "Status"
+sidebarTitle: "Status"
+description: "The public status page, the unauthenticated health endpoint your own monitors can poll, and how incidents are communicated."
+icon: "signal"
 ---
 
-Bravado publishes real-time status and incident history so integrators can distinguish platform-wide issues from problems specific to their integration.
+Bravado publishes live status and incident history so you can tell a platform-wide issue from one
+specific to your integration.
 
 ## Status page
 
-{/* TODO: Confirm the public status page URL (e.g. status.bravadotrade.com) and link it here. */}
+The public status page lives at
+[`status.bravadotrade.com`](https://status.bravadotrade.com). It shows:
 
-The status page shows:
-
-- Current availability of the Trade API, Copytrade API, and Data API.
-- Ongoing incidents with live updates.
+- Current availability of each surface — Data API, Market Data and the MCP server.
+- Open incidents with rolling updates.
 - Historical uptime by surface.
 - Scheduled maintenance windows.
 
 ## Health endpoint
 
-Every Bravado surface exposes an unauthenticated `GET /healthz` endpoint that returns `200 OK` when healthy. This is the same endpoint the status page probes, so your own monitors can call it to detect issues without waiting for the status page to update.
+Every surface exposes an **unauthenticated** `GET /healthz` that returns `200 OK` when healthy. It is
+the same probe the status page uses, so your own monitors can call it directly.
 
 ```bash
 curl https://partner-api.bravadotrade.com/healthz
 ```
 
 ```json
-{"status": "ok", "version": "2.x.x", "timestamp": "2026-08-08T12:00:00Z"}
+{ "status": "ok", "version": "2.x.x", "timestamp": "2026-12-10T12:00:00Z" }
 ```
 
-See the [Data API healthz endpoint](/api/analytics/healthz) for the full schema.
+<Warning>
+  A `200` on `/healthz` confirms the surface is reachable, not that *your* request will succeed. A
+  per-wallet `503 available: false` is about data readiness, not platform health — see
+  [Errors](/reference/errors). And a code-less HTML `504` is the edge reporting unreachability, an
+  unknown outcome rather than a confirmed outage.
+</Warning>
+
+See the [Data API health endpoint](/api/analytics/healthz) for the full schema.
 
 ## Incident communication
 
 During an incident, Bravado communicates through:
 
-- The [status page](/reference/status) with rolling updates.
-- The [Changelog](/reference/changelog) for post-incident notes on any behavior changes.
+- The [status page](https://status.bravadotrade.com), with rolling updates.
+- The [changelog](/reference/changelog), for any behaviour change that outlives the incident.
 - Direct email to affected partner accounts for extended incidents.
-
-## Uptime SLA
-
-{/* TODO: Confirm the uptime SLA (99.9%? 99.95%?) and any credit or refund policy for missed SLA. */}
 
 ## Related
 
-- [Rate limits](/reference/rate-limits) for backoff strategies during degraded performance.
-- [Changelog](/reference/changelog) for incident post-mortems.
+- [Errors](/reference/errors) — distinguishing an outage from an unknown outcome or an empty window
+- [Rate limits](/reference/rate-limits) — backoff during degraded performance

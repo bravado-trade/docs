@@ -1,96 +1,78 @@
 ---
-title: "Algorithmic Trading Bots for Prediction Markets"
+title: "Algorithmic trading bots"
 sidebarTitle: "Algorithmic trading bots"
-description: "Execute algorithmic strategies on thin prediction-market order books with Bravado's TWAP, Iceberg, and Pegged order types."
-icon:
-  name: "bot"
-  library: "lucide"
+description: "The data layer an algo runs on: live order books, mempool-ahead fills, and wallet-level flow signals — one feed instead of one integration per venue."
+icon: "robot"
 ---
 
-<Note>Sign each request with a fresh HMAC signature. The cURL and HTTP header values below are placeholders, not reusable credentials. For runnable signing code, use [request signing examples](/authentication-examples). Python examples use the signed session from that page; Node.js examples use its `bravadoFetch` helper.</Note>
+A signal-driven bot needs three things from its data layer at once: a clean live view of the book, the
+earliest possible read on what just filled, and grounded history to build and evaluate a signal.
+Bravado is that layer. It serves the **data** a strategy reasons over — order books, a mempool-ahead
+fill feed, and wallet-level flow — through one integration instead of one socket per venue plus your own
+indexer.
 
+<Note>
+  Bravado is the **data layer** for prediction markets. It does not place orders on your behalf; your
+  strategy executes against the venue. Everything below is read-only market and analytics data.
+</Note>
 
-## The problem
+## What to build on
 
-Polymarket order books are thin. Common markets have $$2,000 to $$10,000 of depth at top-of-book. A serious algorithmic trader running signal-driven strategies needs execution primitives beyond LIMIT and MARKET, or they eat the entire cost of their edge in slippage.
+| Need | Product | Surface |
+| --- | --- | --- |
+| Live depth & best bid/ask | [Market Data](/products/market-data) | `wss://…/stream/{venue}/partner` order books |
+| Earliest fill signal | [Market Data](/products/market-data) | [Mempool Fills](/api/market-data/mempool-feed) — ~1–2 s ahead of the venue feed, full pending→settled→reverted lifecycle |
+| Flow & who's trading | [Market Data](/products/market-data) | Enriched trade feed — the owner wallet on every fill |
+| Signal history & backtest input | [Data API](/products/data-api) | `…/traders/{address}/trades`, `…/pnl`, `leaderboard` |
+| Funding / basis / OI | [Perps data](/products/perps-data) | `/perps/funding/*`, `/perps/basis`, `/perps/oi/history` |
 
-## What Bravado provides
+## Why it matters on prediction markets
 
-The Trade API v2 exposes six order types beyond the exchange native LIMIT and MARKET:
+Two constraints shape the data a prediction-market algo needs:
 
-- **TWAP** to schedule fills over time.
-- **ICEBERG** to hide displayed size while filling continuously.
-- **PEGGED** to track top-of-book without manual repricing.
-- **STOP\_LOSS**, **TAKE\_PROFIT**, **TRAILING\_STOP** for server-side conditional exits.
+1. **Books are thin.** Top-of-book depth is often \$2,000–\$10,000, so a few seconds of latency on a
+   fill signal is the difference between reacting to flow and chasing it. The mempool feed reads fills
+   from the Polygon mempool ahead of the venue's own push feed, with the negative states
+   (reverted / dropped / replaced) included — you learn when a trade *didn't* land, not only when it did.
+2. **Prices are bounded 0–1.** A move of `0.03` on a `0.62` share is ~5% — ordinary daily volatility on
+   many markets. Size signal thresholds to the probability scale, not to an equities intuition.
 
-All six execute server-side on Bravado's engine on top of the Polymarket CLOB. That means you don't need to run your own execution loop, hold state during retries, or reason about partial fills across a schedule.
+## Steps
 
-## APIs used
+<Steps>
+  <Step title="Subscribe to the book">
+    Open one Market Data socket per venue and multiplex the markets your strategy watches. The snapshot
+    on connect means you start with depth, not an empty book.
+  </Step>
+  <Step title="Add the mempool feed for latency">
+    Enable the partner-tier [Mempool Fills](/api/market-data/mempool-feed) feed and key your signal off
+    pending fills, confirming against the settled lifecycle state.
+  </Step>
+  <Step title="Ground the signal in history">
+    Pull wallet trade history and PnL from the Data API to build and backtest the signal. Flow you see
+    on the tape carries a wallet; cross-reference its record before you weight it.
+  </Step>
+</Steps>
 
-| API | What a bot uses it for |
-| --- | --- |
-| [Trade API](/products/trade-api) | Eight order types including TWAP, Iceberg, Pegged, and the three stop variants, plus batch submit and cancel |
-| [Data API](/products/data-api) | Historical fills and PnL series for signal generation and post-trade analysis |
-| [Combos API](/api/combos/overview) | Multi-leg positions when a strategy spans several correlated markets |
-| [UMA API](/products/uma-api) | Resolution timing, which determines when capital is released from a position |
-
-## Worked example
-
-Signal fires, size the position, execute with TWAP \+ ICEBERG, and set a trailing stop for the exit. All in one flow:
+## Reading a flow signal
 
 ```python
-from bravado_auth import session as http, BravadoAuth
-import os, uuid, requests
+from bravado_auth import session as http
+BASE = "https://partner-api.bravadotrade.com"
 
-API = "https://partner-api.bravadotrade.com"
-KEY = os.environ["BRAVADO_API_KEY"]
-H = {"Content-Type": "application/json"}
-
-def new_key():
-    return {"Idempotency-Key": str(uuid.uuid4())}
-
-symbol = "71321045679252212594626385532706912750332728571942532289631379312455583992646"
-target_size = "20000"
-
-# 1. Enter with TWAP + ICEBERG.
-entry = http.post(f"{API}/v2/trade/order", headers={**H, **new_key()}, json={
-    "symbol": symbol,
-    "side": "buy",
-    "type": "TWAP",
-    "size": target_size,
-    "limit_price": "0.65",
-    "twap": {"duration_sec": 1800, "interval_sec": 60, "randomize": True},
-    "iceberg": {"display_size": "150"},
-}).json()
-
-parent_id = entry["order_id"]
-print(f"Entry: {parent_id}")
-
-# 2. Attach a trailing stop for the exit.
-exit_stop = http.post(f"{API}/v2/trade/order", headers={**H, **new_key()}, json={
-    "symbol": symbol,
-    "side": "sell",
-    "type": "TRAILING_STOP",
-    "size": target_size,
-    "trailing": {"delta": "0.03"},
-    "trigger_after_order_id": parent_id,
-}).json()
-
-print(f"Trailing stop: {exit_stop['order_id']}")
+# Is a wallet seen in the tape a consistent winner, or noise?
+def grade_wallet(address):
+    p = http.get(f"{BASE}/trader-analytics/traders/{address}", params={"window": "30d"}).json()
+    return {"realized_pnl": p["realized_pnl"], "win_rate": p["win_rate"], "trades": p["trade_count"]}
 ```
 
-Two API calls: enter and exit. Bravado handles the child orders, repost logic, and trigger conditions.
+## Things that will bite you
 
-## Why this is different on Polymarket
-
-Two constraints matter specifically for prediction markets:
-
-1. **Books are shallow.** Splitting size across time and hiding the visible slice is more impactful than in equities.
-2. **Prices are bounded 0 to 1.** A trailing stop of $$0.03 on a $$0.62 share is a 5 percent move, which is normal daily volatility on many markets. Set your stops accordingly.
+- **An HTML 504 is an unknown outcome, not a dead market.** The edge rewrites 5xx; retry the read. See [Errors](/reference/errors).
+- **Parse decimals exactly.** A float price breaks threshold comparisons. See [Numeric conventions](/reference/numeric-conventions).
+- **Rate limits are per key.** A tight polling loop trips the `analytics` bucket — prefer the stream and back off. See [Rate limits](/reference/rate-limits).
 
 ## Related
 
-- [Guide: Execute a large position with TWAP and Iceberg](/guides/large-position-twap-iceberg)
-- [Concept: Orders](/products/trade-api)
-- [CLOB orders vs. managed strategies](/products/trade-api#clob-orders-vs-managed-strategies)
-- [Trade API reference](/api/trade/overview)
+- [Market Data](/products/market-data) · [Perps data](/products/perps-data)
+- [Quant research](/use-cases/quant-research) · [AI agents](/use-cases/ai-agents)
