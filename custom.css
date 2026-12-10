@@ -115,3 +115,84 @@ html.dark #sidebar a[aria-current="page"] {
 div:has(> #search-bar-entry) {
   flex-grow: 1.25;
 }
+
+/* ============================================================
+   Landing parity — typography, cards, buttons, transitions.
+   Mirrors bravadotrade.com: Host Grotesk display headings
+   (set in docs.json fonts), mint accent, pill CTAs, cards that
+   lift on hover. Light and dark.
+   ============================================================ */
+
+/* Display headings: tighten tracking to match the landing's Host Grotesk look. */
+h1, h2, h3 {
+  letter-spacing: -0.021em;
+}
+h1 {
+  font-weight: 600;
+  line-height: 1.08;
+}
+
+/* Cards lift and pick up a mint edge on hover — the landing's interactive feel. */
+#content-container .card {
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  will-change: transform;
+}
+#content-container .card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(39, 215, 159, 0.55);
+  box-shadow: 0 10px 28px rgba(16, 24, 20, 0.09), 0 0 0 1px rgba(39, 215, 159, 0.22);
+}
+html.dark #content-container .card:hover {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(39, 215, 159, 0.30);
+}
+
+/* Primary CTA ("Get API access") → full mint pill like the landing's hero button. */
+#navbar a[href*="signup"] {
+  background: #27d79f !important;
+  color: #04120c !important;
+  border-radius: 9999px !important;
+  font-weight: 600;
+  transition: filter 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+#navbar a[href*="signup"]:hover {
+  filter: brightness(1.04);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(39, 215, 159, 0.35);
+}
+
+/* Soften colour changes across interactive text. */
+#sidebar a,
+#content-container a,
+.card {
+  transition: color 0.12s ease, background-color 0.12s ease, border-color 0.18s ease;
+}
+
+/* The accent underline picks up the mint on hover, matching the brand. */
+#content-container a:not(.card):hover {
+  text-decoration-color: #27d79f;
+}
+
+/* The Kalshi entry in "Supported venues" is a cross-tab link, and the link
+   schema has no icon slot, so paint its K logo to match the other venue rows. */
+#sidebar a[href*="/kalshi/overview"]::before {
+  content: "";
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+  vertical-align: -3px;
+  background: url("/logo/kalshi-icon.jpg") center / cover no-repeat;
+  border-radius: 4px;
+  flex: none;
+}
+
+/* Respect reduced-motion preferences — no transforms for those users. */
+@media (prefers-reduced-motion: reduce) {
+  #content-container .card,
+  #content-container .card:hover,
+  #navbar a[href*="signup"],
+  #navbar a[href*="signup"]:hover {
+    transform: none;
+    transition: none;
+  }
+}
