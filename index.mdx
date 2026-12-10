@@ -26,13 +26,12 @@ Bravado gives developers programmatic access to prediction markets through four 
 
 ## Products
 
-The four products map one-to-one to the endpoints you configure in [Console](https://console.bravadotrade.com/endpoints). Each endpoint issues its own credentials.
+The three products map one-to-one to the endpoints you configure in [Console](https://console.bravadotrade.com/endpoints). Each endpoint issues its own credentials.
 
 | Product | Base | Console endpoint | What it does |
 | --- | --- | --- | --- |
 | [**Data API**](/products/data-api) | `https://partner-api.bravadotrade.com/trader-analytics`, `/v2/data` | Data API | Trader PnL, positions, leaderboards, tax statements, and market-wide Combos data |
 | [**Market Data**](/products/market-data) | `wss://partner-api.bravadotrade.com/stream/...` | Market Data | Live order books, trades and combo settlements, UMA resolution, mempool fills |
-| [**Trade API**](/products/trade-api) | `https://partner-api.bravadotrade.com/v2/trade` | Trade API | Order execution, strategies, positions, withdrawals; includes Combos and Copytrade |
 | [**MCP Server**](/products/mcp-server) | `https://mcp.bravadotrade.com` | MCP Server | OAuth access to Bravado analytics and SQL for Claude and other agents |
 
 <CardGroup cols={2}>
@@ -44,10 +43,6 @@ The four products map one-to-one to the endpoints you configure in [Console](htt
     One WebSocket for order books, enriched trades and combo fills across venues, with UMA resolution and the mempool tier.
   </Card>
 
-  <Card title="Trade API" icon="arrow-left-right" href="/products/trade-api">
-    Eight order types, managed strategies, multi-leg combos and copy trading on Polymarket and Predict.fun.
-  </Card>
-
   <Card title="MCP Server" icon="sparkles" href="/products/mcp-server">
     Connect Claude, Cursor or any MCP client to Bravado data with OAuth, no API key in the client.
   </Card>
@@ -57,13 +52,13 @@ The four products map one-to-one to the endpoints you configure in [Console](htt
 
 <Steps>
   <Step title="Create an organisation">
-    [Sign up](https://console.bravadotrade.com/signup) in Console. The Free plan includes the Data API and MCP Server; Market Data and Trade API need a paid plan or an entitlement.
+    [Sign up](https://console.bravadotrade.com/signup) in Console. The Free plan includes the Data API and MCP Server; Market Data needs a paid plan or an entitlement.
   </Step>
   <Step title="Set up an endpoint">
     Open **Endpoints**, pick a product and create its credential. One endpoint per product per organisation; keys and usage live under it.
   </Step>
   <Step title="Make a signed call">
-    Follow the [quickstart](/quickstart) for a signed Data API request, or the [Trade quickstart](/quickstart-trade) to place an order.
+    Follow the [quickstart](/quickstart) for a signed Data API request.
   </Step>
   <Step title="Watch usage">
     **Usage** in Console shows calls, delivered bytes and credits per product. See [API credits](/api-credits).

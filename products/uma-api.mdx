@@ -83,7 +83,6 @@ Every record carries two ids:
 - Treat a concluded event and a redeemable position as different states. Confirm `settled` is `true` and `answer` is non-null before presenting a resolution as final.
 - Allow for disputes: a proposed answer can change before final settlement. Read `answer`/`settled`, not an intermediate stage.
 - Read `updated_ms` before you rely on freshness; live responses can be cached (15 s).
-- Redeem positions only after settlement, through the [Trade API](/api/trade/positions).
 
 ## Next steps
 

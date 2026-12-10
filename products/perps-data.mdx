@@ -12,7 +12,7 @@ Perps Data is read-only market data for Polymarket's perpetual-futures markets: 
 </Info>
 
 <Warning>
-  This is **market data, not execution**, and it is a different surface from the [Polymarket Perps Trade API](/api/trade/perps) (`/v2/trade/perps/*`). These routes read market structure; they place no orders and need no trading scope. The figures are analytics-grade, not tax-grade — they describe the market, not a wallet's book.
+  This is **market data, not execution**. These routes read market structure; they place no orders and need no trading scope. The figures are analytics-grade, not tax-grade — they describe the market, not a wallet's book.
 </Warning>
 
 ## Why Bravado over reading the venue
@@ -100,6 +100,5 @@ Every route signs and meters like the rest of the Data API, so it shares the pro
 ## Related
 
 - [Data API](/products/data-api) — the product this surface belongs to: wallet PnL, positions, history and Combos data on the same credential.
-- [Polymarket Perps Trade API](/api/trade/perps) — placing orders on the same perpetual-futures markets (a separate, enterprise-only surface).
 - [Market Data](/products/market-data) — realtime trades and order books over WebSockets.
 - [API credits](/api-credits) — how usage is metered.
