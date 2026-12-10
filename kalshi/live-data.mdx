@@ -1,0 +1,118 @@
+---
+title: "Live market data (REST)"
+sidebarTitle: "Live data (REST)"
+description: "Current Kalshi markets, events, series, order books, native candles and public trades over REST — a provenance-stamped pass-through of Kalshi's public data."
+icon: "radio"
+---
+
+Current Kalshi market state over REST: the catalogue (markets, events, series), live order books,
+native candles and public trades. Every response is **provenance-stamped** — you get the exact
+observation time and a content hash of what was served.
+
+<Note>
+  For a continuously updating book, use [Streaming](/kalshi/streaming) over WebSocket. For books as
+  they looked in the past, use [Historical depth](/kalshi/historical-depth).
+</Note>
+
+## Base & authentication
+
+```text
+https://partner-api.bravadotrade.com/market-data/v1/native
+```
+
+Sign with your **Data API credential** (`analytics.read`) with the **Kalshi data grant**
+(`enabledDataVenues` includes `kalshi`). See [Authentication](/kalshi/authentication).
+
+### Freshness & provenance
+
+Responses are cached for up to **30 s**. Pass `fresh=true` to force a live single-request
+acquisition. Every response carries:
+
+| Header | Meaning |
+| --- | --- |
+| `X-Bravado-Observed-At` | When the served state was observed |
+| `X-Bravado-Observation-Sha256` | Content hash of the observation |
+| `X-Bravado-Source` | `kalshi-public-rest` |
+| `X-Bravado-Cache` | `hit` / `miss` / `refresh` |
+| `X-Bravado-Max-Age-Ms` | `30000` |
+
+## Endpoints
+
+### Catalogue
+
+| Method & path | Params |
+| --- | --- |
+| `GET /markets` | `limit` (0–1000, default 100), `cursor`, `status` (`unopened`/`open`/`paused`/`closed`/`settled`), `series_ticker`, `event_ticker`, `tickers`, created/updated/close/settled time filters, `mve_filter`, `fresh` |
+| `GET /markets/{ticker}` | `fresh` |
+| `GET /events` | `limit` (1–200, default 200), `cursor`, `with_nested_markets`, `with_milestones`, `status`, `series_ticker`, `tickers`, `min_close_ts`, `min_updated_ts`, `fresh` |
+| `GET /events/{ticker}` | `fresh` (detail includes nested markets) |
+| `GET /series` | `category`, `tags`, `include_product_metadata`, `include_volume`, `min_updated_ts`, `fresh` |
+| `GET /series/{ticker}` | `fresh` |
+| `GET /historical/cutoff` | `fresh` — the timestamp separating current from historical tiers |
+
+<Warning>
+  `GET /series` has **no `limit` or `cursor`** — it returns the whole matching list or, if that
+  exceeds the size cap, fails with `413` rather than paging. Filter with `category` / `tags`.
+</Warning>
+
+### Order book
+
+| Method & path | Params |
+| --- | --- |
+| `GET /markets/{ticker}/orderbook` | `depth` (0 = full, 1–100; default 0), `fresh` |
+
+Native `orderbook` quotes **YES and NO bid ladders** as exact decimal/fractional strings. There is no
+separately observed ask side — an ask is the complement of the opposing bid.
+
+### Candles
+
+Both require `start_ts` and `end_ts` in **Unix seconds** and `period_interval` ∈ {`1`, `60`, `1440`}
+minutes.
+
+| Method & path | Notes |
+| --- | --- |
+| `GET /series/{series_ticker}/markets/{ticker}/candlesticks` | Current — optional `include_latest_before_start`, `fresh` |
+| `GET /historical/markets/{ticker}/candlesticks` | Historical — `fresh` |
+
+### Trades
+
+Both require `ticker`.
+
+| Method & path | Params |
+| --- | --- |
+| `GET /trades` | `limit` (1–1000, default 100), `cursor`, `min_ts`, `max_ts` (Unix seconds), `is_block_trade`, `fresh` |
+| `GET /historical/trades` | same |
+
+### Historical catalogue
+
+| Method & path | Params |
+| --- | --- |
+| `GET /historical/markets` | `limit`, `cursor`, `series_ticker`, `event_ticker`, `tickers`, `fresh` |
+
+## Example
+
+```bash
+curl -s "https://partner-api.bravadotrade.com/market-data/v1/native/markets/KXBTCD-25DEC3117-T95000/orderbook?depth=10" \
+  -H "X-BRAVADO-API-KEY: $KEY" \
+  -H "X-BRAVADO-TIMESTAMP: $TS" \
+  -H "X-BRAVADO-SIGNATURE: $SIG" -i
+```
+
+## Limits & errors
+
+Body cap **1 MiB**; timeout **3 s**; in-flight concurrency **16** (`at_capacity` when exceeded).
+Caps: cursor/text ≤ 512 B, up to 100 tickers per list.
+
+| Status | Code |
+| --- | --- |
+| 400 | `KALSHI_NATIVE_INVALID_QUERY`, `KALSHI_NATIVE_QUERY_REJECTED` |
+| 404 | `KALSHI_NATIVE_{MARKET,SERIES,EVENT,ORDERBOOK,CANDLE_WINDOW,TRADE_PAGE,CATALOGUE}_NOT_FOUND` |
+| 413 | `KALSHI_NATIVE_RESPONSE_TOO_LARGE` |
+| 429 | `KALSHI_NATIVE_RATE_LIMITED` (honour `Retry-After`) |
+| 502 | `KALSHI_NATIVE_INVALID_RESPONSE` |
+| 503 | `KALSHI_NATIVE_UNAVAILABLE` |
+
+<Tip>
+  On a `503`, read the **`x-bravado-unavailable-reason`** header (e.g. `at_capacity`, `deadline`,
+  `upstream_source_unavailable`). The edge may rewrite a 5xx body to HTML, but this header survives.
+</Tip>

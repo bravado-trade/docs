@@ -38,27 +38,98 @@
             "pages": [
               "markets/overview",
               "markets/polymarket/overview",
-              "markets/predict-fun/overview",
-              "markets/kalshi/overview"
+              "kalshi/overview",
+              "markets/predict-fun/overview"
             ]
           }
         ]
       },
       {
-        "tab": "Data API",
+        "tab": "Kalshi",
         "groups": [
           {
-            "group": "Data API",
+            "group": "Kalshi",
             "pages": [
-              "products/data-api"
+              "kalshi/overview",
+              "kalshi/quickstart",
+              "kalshi/coverage"
             ]
           },
           {
-            "group": "Kalshi market data",
+            "group": "Live market data",
             "pages": [
-              "api/market-data/kalshi-native",
-              "api/market-data/kalshi-liquidity",
-              "api/market-data/kalshi-history"
+              "kalshi/live-data",
+              "kalshi/streaming",
+              "kalshi/liquidity"
+            ]
+          },
+          {
+            "group": "Historical data",
+            "pages": [
+              "kalshi/historical-depth",
+              "kalshi/bulk-export"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "kalshi/schemas",
+              "kalshi/authentication",
+              "kalshi/limits"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Market Data",
+        "groups": [
+          {
+            "group": "Market Data",
+            "pages": [
+              "products/market-data"
+            ]
+          },
+          {
+            "group": "Live feeds",
+            "pages": [
+              "api/market-data/order-book",
+              "api/market-data/venue-order-books",
+              "api/market-data/trade-feed",
+              "api/market-data/open-orders",
+              "api/combos-data/stream",
+              "api/market-data/uma-websocket"
+            ]
+          },
+          {
+            "group": "Historical",
+            "pages": [
+              "api/market-data/historical-data"
+            ]
+          },
+          {
+            "group": "Mempool & on-chain fills",
+            "pages": [
+              "api/market-data/mempool-feed",
+              "api/market-data/confirmed-fills",
+              "api/market-data/onchain-events"
+            ]
+          },
+          {
+            "group": "By venue",
+            "pages": [
+              "markets/polymarket/data-api",
+              "markets/predict-fun/data-api"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Wallet Analytics",
+        "groups": [
+          {
+            "group": "Wallet Analytics",
+            "pages": [
+              "products/data-api"
             ]
           },
           {
@@ -105,7 +176,15 @@
             ]
           },
           {
-            "group": "Combos Data",
+            "group": "UMA resolution",
+            "pages": [
+              "products/uma-api",
+              "api/analytics/uma-live",
+              "api/analytics/uma-history"
+            ]
+          },
+          {
+            "group": "Combos data",
             "pages": [
               "api/combos-data/overview",
               "api/combos-data/list",
@@ -128,152 +207,10 @@
             ]
           },
           {
-            "group": "UMA resolution",
-            "pages": [
-              "products/uma-api",
-              "api/analytics/uma-live",
-              "api/analytics/uma-history"
-            ]
-          },
-          {
-            "group": "By venue",
-            "pages": [
-              "markets/polymarket/data-api",
-              "markets/predict-fun/data-api"
-            ]
-          },
-          {
             "group": "Guides",
             "pages": [
               "guides/pnl-leaderboard",
               "guides/us-tax-statement"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "Market Data",
-        "groups": [
-          {
-            "group": "Market Data",
-            "pages": [
-              "products/market-data"
-            ]
-          },
-          {
-            "group": "Feeds",
-            "pages": [
-              "api/market-data/order-book",
-              "api/market-data/venue-order-books",
-              "api/market-data/kalshi-beta",
-              "api/market-data/trade-feed",
-              "api/combos-data/stream",
-              "api/market-data/uma-websocket",
-              "api/market-data/open-orders",
-              "api/market-data/historical-data"
-            ]
-          },
-          {
-            "group": "Mempool Fills",
-            "pages": [
-              "api/market-data/mempool-feed",
-              "api/market-data/confirmed-fills",
-              "api/market-data/onchain-events"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "Trade API",
-        "groups": [
-          {
-            "group": "Trade API",
-            "pages": [
-              "products/trade-api",
-              "quickstart-trade"
-            ]
-          },
-          {
-            "group": "Reference",
-            "pages": [
-              "api/trade/overview",
-              "api/trade/orders",
-              "api/trade/positions",
-              "api/trade/strategies",
-              "api/trade/account",
-              "api/trade/withdraw"
-            ]
-          },
-          {
-            "group": "Endpoints (OpenAPI)",
-            "pages": [],
-            "openapi": "api-reference/openapi/v2-trade.json"
-          },
-          {
-            "group": "Combos",
-            "pages": [
-              "api/combos/overview",
-              "api/combos/quote-accept-redeem",
-              "markets/polymarket/combos-api"
-            ]
-          },
-          {
-            "group": "Copytrade",
-            "pages": [
-              "products/copytrade-api",
-              "api/copytrade/overview",
-              "api/copytrade/subscriptions",
-              "api/copytrade/simulation",
-              "markets/polymarket/copytrade-api",
-              "markets/predict-fun/copytrade-api"
-            ]
-          },
-          {
-            "group": "Perps",
-            "pages": [
-              "api/trade/perps",
-              "api/trade/perps/instruments",
-              "api/trade/perps/readiness",
-              "api/trade/perps/enrol",
-              "api/trade/perps/deposit",
-              "api/trade/perps/deposits",
-              "api/trade/perps/account",
-              "api/trade/perps/leverage",
-              "api/trade/perps/place-order",
-              "api/trade/perps/orders",
-              "api/trade/perps/modify-order",
-              "api/trade/perps/cancel-orders",
-              "api/trade/perps/positions",
-              "api/trade/perps/auto-cancel",
-              "api/trade/perps/fills",
-              "api/trade/perps/funding",
-              "api/trade/perps/withdraw",
-              "api/trade/perps/withdrawals"
-            ]
-          },
-          {
-            "group": "By venue",
-            "pages": [
-              "markets/polymarket/trade-api",
-              "markets/predict-fun/trade-api"
-            ]
-          },
-          {
-            "group": "Guides",
-            "pages": [
-              "guides/place-an-order",
-              "guides/build-a-trading-bot",
-              "guides/btc-5m-15m-bot",
-              "guides/stop-loss-take-profit",
-              "guides/large-position-twap-iceberg",
-              "guides/quote-both-sides-split-merge",
-              "guides/safe-retries-idempotency",
-              "guides/build-a-trading-terminal",
-              "guides/display-positions-and-pnl",
-              "guides/track-order-and-strategy-state",
-              "guides/white-label-sub-accounts",
-              "guides/track-whale-wallet",
-              "guides/copy-trading-bot-50-lines"
             ]
           }
         ]
@@ -316,7 +253,7 @@
             ]
           },
           {
-            "group": "Use cases",
+            "group": "Solutions",
             "pages": [
               "use-cases/terminals",
               "use-cases/algorithmic-trading-bots",
@@ -351,7 +288,7 @@
     ],
     "primary": {
       "type": "button",
-      "label": "Create account",
+      "label": "Get API access",
       "href": "https://console.bravadotrade.com/signup"
     }
   },
@@ -371,19 +308,35 @@
   "redirects": [
     {
       "source": "/concepts/orders",
-      "destination": "/products/trade-api"
+      "destination": "/products/data-api"
     },
     {
       "source": "/concepts/positions",
-      "destination": "/products/trade-api"
+      "destination": "/products/data-api"
     },
     {
       "source": "/concepts/analytics",
       "destination": "/products/data-api"
     },
     {
-      "source": "/concepts/copytrade",
-      "destination": "/products/copytrade-api"
+      "source": "/markets/kalshi/overview",
+      "destination": "/kalshi/overview"
+    },
+    {
+      "source": "/api/market-data/kalshi-native",
+      "destination": "/kalshi/live-data"
+    },
+    {
+      "source": "/api/market-data/kalshi-beta",
+      "destination": "/kalshi/streaming"
+    },
+    {
+      "source": "/api/market-data/kalshi-liquidity",
+      "destination": "/kalshi/liquidity"
+    },
+    {
+      "source": "/api/market-data/kalshi-history",
+      "destination": "/kalshi/historical-depth"
     },
     {
       "source": "/markets/polymarket/uma-resolution",

@@ -1,0 +1,88 @@
+---
+title: "Schemas"
+sidebarTitle: "Schemas"
+description: "Field definitions for Kalshi order books, trades and candles over REST and WebSocket, and for the Parquet bulk-export datasets."
+icon: "table"
+---
+
+Every Kalshi payload uses the same conventions: prices and sizes are **exact decimal strings** (never
+floats), times are explicit, and books quote **YES and NO bid ladders** — an ask is the complement of
+the opposing side, never a separately observed quote.
+
+## Order book
+
+Returned by `GET …/native/markets/{ticker}/orderbook`, the WebSocket order-book channel, and the
+historical [books](/kalshi/historical-depth) endpoints.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `ticker` | string | Kalshi market ticker |
+| `yes` | array | YES bid ladder: `[price_decimal, size_contracts]` entries, best first |
+| `no` | array | NO bid ladder: `[price_decimal, size_contracts]` entries, best first |
+| `observed_at` | string | UTC capture time, nanosecond precision |
+| `as_of` | string | For historical reads, the exact observation used (≤ requested `at`) |
+
+Prices are dollar decimals in `[0, 1]`; an ask on YES equals `1 − (NO best bid)`.
+
+## Trades
+
+Returned by `GET …/native/trades` and `GET …/native/historical/trades`.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `ticker` | string | Kalshi market ticker |
+| `trade_id` | string | Native trade identifier |
+| `price` | string | Execution price, exact decimal |
+| `count` | string | Contracts traded |
+| `side` | string | Taker side |
+| `is_block_trade` | boolean | Whether the trade was a block |
+| `ts` | number | Execution time, Unix seconds |
+
+## Candles
+
+Returned by the native candlestick endpoints. `period_interval` is `1`, `60` or `1440` minutes.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `ts` | number | Candle open time, Unix seconds |
+| `open` / `high` / `low` / `close` | string | Price, exact decimal |
+| `volume` | string | Contracts in the interval |
+| `open_interest` | string | Open interest at close, where provided |
+
+## Liquidity
+
+See [Liquidity](/kalshi/liquidity) for the full computed response (spread, mid, `state`, and
+`depth_within_dollars` at `0.01` / `0.05` / `0.1`).
+
+## Parquet bulk datasets
+
+The [bulk export](/kalshi/bulk-export) delivers standard `PAR1` columnar files — read them with Arrow,
+Polars, pandas, DuckDB or Spark.
+
+### `book_l2` — L2 order-book depth
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `instrument` | string | Kalshi market ticker |
+| `observed_at` | timestamp (ns, UTC) | Capture time of the state |
+| `side` | string | `yes` or `no` |
+| `price` | decimal | Price level, exact |
+| `size` | decimal | Contracts resting at the level |
+| `sequence` | int64 | Monotonic change ordinal within the generation |
+| `generation` | string | Content-addressed capture run |
+
+### `tape_l3` — L3 order-level tape
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `instrument` | string | Kalshi market ticker |
+| `observed_at` | timestamp (ns, UTC) | Capture time of the event |
+| `event` | string | Order-level event type, where available |
+| `price` | decimal | Price, exact |
+| `size` | decimal | Contracts |
+| `sequence` | int64 | Monotonic ordinal |
+
+<Note>
+  Field availability depends on what the venue exposes. L3 order-level detail is served where Kalshi
+  provides it; see [Limits & redistribution](/kalshi/limits) for the per-dataset notes.
+</Note>

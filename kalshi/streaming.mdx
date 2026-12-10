@@ -1,0 +1,80 @@
+---
+title: "Streaming (WebSocket)"
+sidebarTitle: "Streaming"
+description: "A live Kalshi order-book, trades and lifecycle feed over WebSocket, across a bounded, changing cohort of markets. Reconnect and pick up where you left off."
+icon: "wifi"
+---
+
+The live feed pushes Kalshi order books, public trades and market lifecycle over WebSocket, across a
+**bounded, changing cohort** of markets — discover the served set before you connect, and re-read it
+as short-duration contracts roll over.
+
+<Note>
+  The live WebSocket feed uses the **Market Data credential** (product `ws_stream`, scope
+  `stream.read`) — distinct from the Data API credential used by the REST surfaces. One organisation,
+  two credentials; see [Authentication](/kalshi/authentication).
+</Note>
+
+## Base
+
+```text
+wss://partner-api.bravadotrade.com
+```
+
+## Channels
+
+| Channel | Streams |
+| --- | --- |
+| `GET /stream/kalshi/partner` | Order book: a snapshot, then sequenced full-book replacements, both sides quoted as exact decimal strings |
+| `GET /stream/kalshi/partner/trades` | Native public-trades ring |
+| `GET /stream/kalshi/partner/lifecycle` | Market and event lifecycle ring |
+
+## Discovery & health (signed `GET`)
+
+Check what is served and that it is healthy **before** you connect.
+
+| Path | Returns |
+| --- | --- |
+| `GET /stream/capabilities` | Per-organisation capabilities: `implemented`, `upstream_registered`, `entitled`, channel paths |
+| `GET /stream/kalshi/partner/coverage` | The served cohort: `ready` / `pending` / `retired`, counts, `all_open_markets: false` |
+| `GET /stream/health` | Feed health: `degraded`, per-market staleness percentiles, `gaps_24h` |
+| `GET /stream/kalshi/partner/ticket` | A single-use 60-second ticket for a browser WebSocket |
+
+<Info>
+  `GET /stream/capabilities` separates three facts that read as one: `implemented` (Bravado built
+  it), `upstream_registered` (the venue upstream is wired in this deployment), and `entitled` (your
+  organisation holds the grant). When a venue is not usable, `reason` names which of the three is
+  missing.
+</Info>
+
+## Connecting
+
+1. Confirm `entitled: true` from `GET /stream/capabilities`.
+2. Read `GET /stream/kalshi/partner/coverage` for the current `ready` tickers.
+3. Open the WebSocket. A **server** connection signs the upgrade with the Market Data credential; a
+   **browser** connection first calls `GET /stream/kalshi/partner/ticket` and passes the single-use
+   ticket as `?ticket=` on the upgrade.
+4. Wait for the snapshot before using a book.
+
+## Resume
+
+Each stream carries a cursor. On reconnect, resume from your last position and **pick up where you
+left off** — a resync frame tells you when events fell outside the bounded ring and the book must be
+re-read rather than patched.
+
+## Coverage changes
+
+The served set is dozens of markets at a time, not every open Kalshi market
+(`all_open_markets: false`). Short-duration contracts roll over; re-read
+[coverage](/kalshi/coverage) to find replacement tickers.
+
+## Related
+
+<CardGroup cols={2}>
+  <Card title="Live data (REST)" icon="radio" href="/kalshi/live-data">
+    Current books, candles and trades over REST, when you don't need a push feed.
+  </Card>
+  <Card title="Coverage" icon="map" href="/kalshi/coverage">
+    The served cohort and how to track it.
+  </Card>
+</CardGroup>
