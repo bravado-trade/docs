@@ -1,50 +1,52 @@
 ---
-title: "Order Books WebSocket"
-sidebarTitle: "Order Books"
-description: "Stream live order-book snapshots and incremental price updates for any outcome token over a single Bravado WebSocket. Subscribe to one asset or many, and add or drop assets in-band."
+title: "Order books (legacy Terminal frames)"
+sidebarTitle: "Legacy book frames"
+description: "The older /orderbook-feed/ws payload format used by Terminal integrations — venue-verbatim frames keyed by event_type. New Console clients use the authenticated unified format instead."
 icon:
-  name: "layers"
+  name: "file-clock"
   library: "lucide"
 ---
 
-For new Console integrations, use [authenticated venue order books](/api/market-data/venue-order-books). That guide includes HMAC connection code, subscriptions, limits and the shared Polymarket/Predict.fun message format.
+This page documents the **legacy Terminal** order-book payload: venue-verbatim frames delivered over `/orderbook-feed/ws`, identified by an `event_type` field. It has a separate access contract (a browser ticket, not an HMAC key) and a different message shape from the authenticated API.
+
+<Warning>
+  For new integrations, use [authenticated order books](/api/market-data/venue-order-books) — that guide has the HMAC connection, subscriptions, limits and the shared `channel` / `venue` / `asset` / `type` envelope. Do **not** apply this legacy frame parser or the 120-asset limit below to the authenticated API. Keep existing integrations on their documented protocol until you deliberately migrate both authentication and message handling.
+</Warning>
 
 | Venue | Authenticated WebSocket |
 | --- | --- |
 | Polymarket | `wss://partner-api.bravadotrade.com/stream/polymarket/partner` |
 | Predict.fun | `wss://partner-api.bravadotrade.com/stream/predictfun/partner` |
-| Kalshi | `wss://partner-api.bravadotrade.com/stream/kalshi/partner` (books only; [four-market beta](/api/market-data/kalshi-beta)) |
+| Kalshi | `wss://partner-api.bravadotrade.com/stream/kalshi/partner` (books only; [beta](/api/market-data/kalshi-beta)) |
 
-Your organisation needs an eligible paid plan, venue access and a Market Data credential with `stream.read`. Create an account in [Console](https://console.bravadotrade.com/signup) and follow the [quickstart](/quickstart).
+## Base and authentication
 
-## Legacy Terminal frame reference
+```text
+wss://partner-api.bravadotrade.com/orderbook-feed/ws?ticket=<TICKET>
+```
 
-The remaining reference describes the older `/orderbook-feed/ws` payload format used by Terminal integrations. That route has a separate access contract; it is not the HMAC endpoint for new Console clients. The authenticated routes above return the unified `channel`, `venue`, `asset` and `type` envelope described in [venue order books](/api/market-data/venue-order-books#read-the-messages).
+The legacy route refuses an upgrade without a `?ticket=`. A signed-in Terminal user's browser gets one from `POST /terminal/feed-ticket` (Privy auth, body `{ "path": "/orderbook-feed/ws" }`), single-use and valid 60 seconds. This is the Terminal path; server integrations use the [authenticated door](/api/market-data/venue-order-books).
 
-Do not apply the legacy frame parser or 120-assets-per-connection limit below to the authenticated API. Keep existing integrations on their documented protocol until you deliberately migrate both authentication and message handling.
+## Normalising the frames
 
-## Frames
-
-Order-book frames are forwarded from the venue verbatim and are identified by an `event_type` field. Incremental events arrive as JSON objects.
-
-The initial `book` snapshot arrives **either as a JSON array containing one book object, or as a bare object**, and you must handle both. The array form is what we see in practice; the bare object can reach you as the replay of a cached book. Normalise with `Array.isArray(msg) ? msg : [msg]`.
-
-There is a **third shape**, and it is the one that breaks parsers: an asset with no book can answer with `[[]]` — an array containing one **empty array**, no object at all. It is neither a book nor a bare object, and it does **not** produce a `no_book` frame: it is a message from the venue, so it cancels the timer described below. After normalising, skip anything that is not an object:
+Order-book frames are forwarded from the venue verbatim. The initial `book` snapshot arrives **either as a JSON array containing one book object, or as a bare object** — handle both. A third shape breaks naive parsers: an asset with no book answers with `[[]]`, an array containing one empty array. It does **not** produce a `no_book` frame, and it cancels the silence timer below.
 
 ```javascript
 const events = Array.isArray(msg) ? msg : [msg];
 for (const e of events) {
   if (!e || typeof e !== "object" || Array.isArray(e)) {
-    console.log("empty frame — no order book for this asset");
+    // empty frame — no order book for this asset
     continue;
   }
   // …switch on e.event_type
 }
 ```
 
+## Frames
+
 ### `book`
 
-A full snapshot of the order book, sent on subscribe and re-sent to late joiners.
+A full snapshot, sent on subscribe and re-sent to late joiners.
 
 ```json
 [
@@ -76,8 +78,8 @@ A full snapshot of the order book, sent on subscribe and re-sent to late joiners
 | `hash` | string | Book state hash. |
 | `bids` | array | Resting buy levels, each `{ price, size }` as decimal strings. |
 | `asks` | array | Resting sell levels, each `{ price, size }` as decimal strings. |
-| `tick_size` | string | Minimum price increment for the market. **Rarely present** — it appeared on 1 of 95 `book` frames in a live capture, so treat it as optional and fall back to the market's tick size from the REST API. |
-| `last_trade_price` | string | Price of the most recent fill. **Rarely present on a `book` frame** (1 of 95 live); it is normally its own frame, see below. |
+| `tick_size` | string | Minimum price increment. **Rarely present** (1 of 95 `book` frames in a live capture) — treat as optional and fall back to the market's REST tick size. |
+| `last_trade_price` | string | Price of the most recent fill. **Rarely present on a `book` frame** (1 of 95 live); normally its own frame. |
 
 ### `price_change`
 
@@ -102,36 +104,32 @@ Incremental level updates. Apply each entry in `price_changes` to your local boo
 }
 ```
 
-A `size` of `"0"` means the level was removed. `best_bid` and `best_ask` give you the top of book without recomputing it.
+A `size` of `"0"` means the level was removed. `best_bid` and `best_ask` give the top of book without recomputing it. There is **no `best_bid_ask` frame** — top of book is carried inside each `price_changes[]` entry.
 
 ### `last_trade_price`
 
-A lightweight update for a running price display: carries an `asset_id` at the top level and the price of the latest fill.
-
-There is **no `best_bid_ask` frame**. The top of book is delivered as the `best_bid` and `best_ask` **fields inside each `price_changes[]` entry** of a `price_change` frame — see above.
+A lightweight update for a running price display: an `asset_id` at the top level and the latest fill price.
 
 ### `tick_size_change`
 
-Emitted when the venue changes a market's minimum price increment. Carries an `asset_id` at the top level. Rare, but a client that switches on `event_type` should not treat it as unknown.
+Emitted when the venue changes a market's minimum price increment. Carries an `asset_id` at the top level. Rare, but a client switching on `event_type` should not treat it as unknown.
 
 ### `no_book`
 
-Emitted by Bravado when **no message at all** arrives from the venue for a subscribed asset within **8 seconds** of opening the upstream connection, so your UI can render an empty state instead of hanging:
+Originated by Bravado (not forwarded) when **no message at all** arrives from the venue for a subscribed asset within **8 seconds** of opening the upstream, so your UI can render an empty state:
 
 ```json
 { "event_type": "no_book", "asset_id": "<TOKEN_ID>" }
 ```
 
-This is the one frame Bravado originates rather than forwarding from the venue.
-
 <Warning>
-  It measures **silence, not the absence of a book.** The timer is cancelled by the first upstream message of any kind — including an empty frame that carries no book, and including a frame Bravado then discards. An asset that receives chatter but never a book therefore produces **no** `no_book`, and a client waiting for one waits forever. Do not use it as "this market has no book"; use it as "nothing came back". The timer is re-armed only when the upstream connection is re-opened.
+  It measures **silence, not the absence of a book.** The first upstream message of any kind — including an empty frame that carries no book — cancels the timer. An asset that receives chatter but never a book produces **no** `no_book`, and a client waiting for one waits forever. Read it as "nothing came back", not "this market has no book". The timer re-arms only when the upstream reconnects.
 </Warning>
 
 ## Limits
 
 - **120 assets** per connection. Additional `sub` requests past the cap are ignored.
-- Upstreams are shared and ref-counted, so subscribing to a popular asset does not open a new upstream connection.
+- Upstreams are shared and ref-counted — subscribing to a popular asset opens no new upstream.
 
 ## Health
 
@@ -141,6 +139,11 @@ curl https://partner-api.bravadotrade.com/orderbook-feed/status
 
 ## Related
 
-- [Live Trades WebSocket](/api/market-data/trade-feed), discover active `assetId`s to subscribe to here.
-- [Market Data overview](/products/market-data).
-- [Trade API](/products/trade-api), place orders against the book you are watching.
+<CardGroup cols={2}>
+  <Card title="Order books (authenticated)" icon="layers" href="/api/market-data/venue-order-books">
+    The unified format for new Console clients.
+  </Card>
+  <Card title="Live trades" icon="list" href="/api/market-data/trade-feed">
+    Discover active assets to subscribe to.
+  </Card>
+</CardGroup>

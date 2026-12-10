@@ -1,47 +1,51 @@
 ---
-title: "Market Data: Order Books, Trades, Combos, UMA and Mempool"
+title: "Market Data"
 sidebarTitle: "Overview"
-description: "Stream live prediction-market data over Bravado WebSockets: order books, enriched trades, combo settlements and UMA resolution, plus the low-latency mempool tier. One credential, no venue integration to maintain."
+description: "Live prediction-market data over Bravado WebSockets: order books, enriched trades, your own open orders, combo and UMA resolution, confirmed and mempool-decoded fills, and versioned on-chain events. One credential, every venue, no socket to maintain per exchange."
 icon:
   name: "activity"
   library: "lucide"
 ---
 
-Bravado's Market Data layer streams realtime prediction-market data over WebSockets, so you consume live trades and order books through Bravado infrastructure instead of connecting to each venue's socket yourself. Trade and order-book feeds are served from `wss://partner-api.bravadotrade.com`:
+Market Data is Bravado's real-time layer for prediction markets. Consume live order books, trades and settlement events through Bravado infrastructure instead of connecting to each venue's socket, rebuilding its reconnect logic and enriching every message yourself. One credential opens every feed; one connection multiplexes many assets.
+
+Two channels carry it:
+
+```text
+Authenticated partner feeds  ─►  wss://partner-api.bravadotrade.com   HMAC, stream.read
+Low-latency mempool feed      ─►  wss://stream.bravadotrade.com        provisioned feed token
+```
+
+The partner feeds are signed with your **Market Data credential** (`stream.read`) and run over `partner-api.bravadotrade.com`. The [mempool feed](/api/market-data/mempool-feed) connects to the feed edge directly, because an extra proxy hop would erode the lead that is the whole point of it.
+
+## What you get
 
 <CardGroup cols={2}>
-  <Card title="Live Trades" icon="list" href="/api/market-data/trade-feed">
-    A realtime stream of fills across every market — no filter and no allowlist — each already enriched server-side with the trader's name and wallet address.
+  <Card title="Live trades" icon="list" href="/api/market-data/trade-feed">
+    Every fill across every Polymarket market on one socket, each already enriched with the trader's name and wallet. Filter server-side to the markets and wallets you want.
   </Card>
-
-  <Card title="Order Books" icon="layers" href="/api/market-data/venue-order-books">
-    Live order-book snapshots and updates for outcome tokens on Polymarket and Predict.fun, and for the Kalshi beta markets. Subscribe to multiple assets over one socket per venue.
+  <Card title="Order books" icon="layers" href="/api/market-data/venue-order-books">
+    Live book snapshots and updates for outcome tokens on Polymarket and Predict.fun, and the Kalshi books. Subscribe to many assets over one socket.
   </Card>
-
-  <Card title="Live Combos" icon="radio" href="/api/combos-data/stream">
+  <Card title="Open orders" icon="clipboard-list" href="/api/market-data/open-orders">
+    A normalized, self-reconciling stream of one user's own open Polymarket orders. Connect once instead of running Polymarket's REST and WebSocket yourself.
+  </Card>
+  <Card title="Confirmed fills" icon="check-check" href="/api/market-data/confirmed-fills">
+    Every confirmed Polymarket `OrderFilled`, all wallets or a wallet set, with role, counterparty, builder code, fee and market metadata — resumable by block and log index.
+  </Card>
+  <Card title="Live combos" icon="git-merge" href="/api/combos-data/stream">
     One frame per Polymarket combo settlement, with the combo's legs. History is served by the Data API.
   </Card>
-
-  <Card title="UMA resolution stream" icon="gavel" href="/api/market-data/uma-websocket">
-    How Polymarket markets settle through UMA's Optimistic Oracle: proposals, disputes and outcomes, pushed live over this Market Data stream (`stream.read`). The REST lookups (live window and full history) are a separate [Data API](/products/data-api) surface — see the [UMA overview](/products/uma-api).
+  <Card title="UMA resolution" icon="gavel" href="/api/market-data/uma-websocket">
+    Polymarket's UMA Optimistic Oracle lifecycle — proposals, disputes and settlements — pushed live. REST lookups are a separate Data API surface.
   </Card>
-
-  <Card title="Mempool Fills" icon="zap" href="/api/market-data/mempool-feed">
-    The low-latency tier: fills decoded from the Polygon mempool, ~1–2s ahead of the venue feed, with the full pending→settled→reverted lifecycle and the owner wallet behind each proxy. Partner tier, separate feed token.
+  <Card title="Mempool fills" icon="zap" href="/api/market-data/mempool-feed">
+    The low-latency tier: fills decoded from the Polygon mempool, ~1–2s ahead of the venue feed, with the full pending→settled→reverted lifecycle and the owner wallet behind each proxy.
   </Card>
-
-  <Card title="Open Orders" icon="clipboard-list" href="/api/market-data/open-orders">
-    A normalized, self-reconciling stream of one user's own open Polymarket orders. Per-user — connect once instead of running Polymarket's REST and WebSocket yourself.
+  <Card title="On-chain events" icon="boxes" href="/api/market-data/onchain-events">
+    Versioned position and settlement events — splits, merges, redemptions, conversions, resolutions and registrations — with per-family grants, live and over source-verified history.
   </Card>
 </CardGroup>
-
-<Note>
-  Market Data is one product and one Console endpoint. Its credential (`stream.read`, paid plan) opens every feed above except Mempool Fills, which is provisioned separately during onboarding.
-</Note>
-
-<Info>
-  **Live order books support Polymarket, Predict.fun and a [four-market Kalshi beta](/api/market-data/kalshi-beta).** The enriched trade feed currently covers Polymarket. See [venue order books](/api/market-data/venue-order-books) for the shared message format.
-</Info>
 
 ## Why stream through Bravado
 
@@ -50,64 +54,60 @@ The venue's own socket is public, so this is not about access. It is about not r
 | | Direct venue WebSocket | Bravado Market Data |
 | --- | --- | --- |
 | Connections | One socket per market or asset | One socket, many assets multiplexed server-side |
-| Trade enrichment | Fetch trader profiles client-side | Name and wallet address already on every trade frame |
-| Cold start | Feed begins empty, you wait for the next event | Recent-history snapshot delivered on connect |
-| Fan-out | Every client opens its own upstream | Upstream shared and ref-counted across all subscribers |
-| Surface | Separate integration per venue | Same interface across supported venues |
+| Trade enrichment | Fetch trader profiles client-side | Name and wallet already on every trade frame |
+| Cold start | Feed begins empty — you wait for the next event | Recent-history snapshot delivered on connect |
+| Fan-out | Every client opens its own upstream | Upstream shared and ref-counted across subscribers |
+| Surface | Separate integration per venue | One interface across supported venues |
 
-## Ultra-low-latency: the mempool feed
+## Base and authentication
 
-For latency-sensitive consumers — market makers, execution engines, signal — Bravado
-operates a **mempool-sourced fills feed** in addition to the standard trade feed. Fills
-are decoded directly from the Polygon public mempool and delivered **~1–2 s before the
-venue's own real-time feed reports them** (measured against Polymarket RTDS: earlier on
-~100% of trades, ~1.5–2 s median). Each fill carries:
+```text
+wss://partner-api.bravadotrade.com
+```
 
-- The full **pending → mined → settled** lifecycle — including the negative states
-  (**reverted / dropped / replaced**), so you learn when a trade *didn't* land, not just
-  when it did.
-- The **controlling wallet (owner EOA)** behind the trading proxy, inline on every fill —
-  not just the proxy address.
-- Exact on-chain economics from the settlement calldata, before the trade is confirmed.
+Connect with a **Market Data credential** (`stream.read`) from an organisation on an eligible paid plan, signing the upgrade with [HMAC](/authentication). Usage belongs to the organisation that issued the key.
 
-<Info>
-  The mempool feed is a **partner tier** — token-gated and provisioned during onboarding.
-  The standard [Live Trades](/api/market-data/trade-feed) feed uses a Market Data credential and mirrors
-  the venue's own push feed. See the [Mempool Fills feed](/api/market-data/mempool-feed) — contact Bravado to enable it.
-</Info>
+- **Server clients** sign the upgrade with the same four-field HMAC payload as every REST call — see [request signing examples](/authentication-examples).
+- **Browser clients** cannot hold a secret: have your server sign `GET /stream/{venue}/partner/ticket` and connect with `?ticket=`. Tickets are single-use and expire after 60 seconds.
+- [Open orders](/api/market-data/open-orders) is additionally **per-user** — the request must resolve to one bound user (a master key names them with `X-Partner-User-Id`).
+- The [mempool feed](/api/market-data/mempool-feed) is a partner tier with a separately provisioned feed token; a Data API or Market Data HMAC key is not that token.
+
+<Note>
+  Discover what your organisation may subscribe to with a signed `GET /stream/capabilities`. It reports, per venue, whether the endpoint is implemented, whether your organisation is entitled, and the paths for books, trades, combos and fills.
+</Note>
+
+## Feeds at a glance
+
+| Feed | Endpoint | Credential |
+| --- | --- | --- |
+| [Live trades](/api/market-data/trade-feed) | `…/stream/polymarket/partner/trades` | Market Data (HMAC) |
+| [Order books](/api/market-data/venue-order-books) | `…/stream/{venue}/partner` → `book:<asset>` | Market Data (HMAC) |
+| [Open orders](/api/market-data/open-orders) | `…/stream/polymarket/partner` → `open_orders:all` | Market Data (HMAC, per-user) |
+| [Confirmed fills](/api/market-data/confirmed-fills) | `…/stream/polymarket/partner/fills` | Market Data (HMAC) |
+| [Live combos](/api/combos-data/stream) | `…/stream/polymarket/partner/combos` | Market Data (HMAC) |
+| [UMA resolution](/api/market-data/uma-websocket) | `…/uma/ws` | Market Data (HMAC) |
+| [Mempool fills](/api/market-data/mempool-feed) | `wss://stream.bravadotrade.com/ws` | Provisioned feed token |
+| [On-chain events](/api/market-data/onchain-events) | `wss://stream.bravadotrade.com/ws/onchain` | WebSockets key → short-lived grant |
 
 ## What you can build
 
-- **Live tickers and tapes.** Render a running feed of fills across the market, no polling.
+- **Live tapes and tickers.** Render a running feed of fills across the market, no polling.
 - **Depth and price displays.** Drive an order-book widget or a best bid/ask readout straight from the socket.
-- **Signal and discovery.** Watch flow across every market and react to it in realtime.
-- **Enriched activity.** Every trade arrives with the trader's wallet, so you can cross-reference [Data API](/products/data-api) (PnL, positions, history) for the wallets you see trading.
+- **Signal and discovery.** Watch flow across every market and react in real time; take a wallet you see filling and pull its PnL, positions and history from the [Data API](/products/data-api).
+- **Settlement truth.** Follow the pending→mined→settled→reverted lifecycle to learn when a trade *didn't* land, not just when it did.
 
-## Feeds
+## Historical data
 
-| Feed | Endpoint | Auth | Direction |
-| --- | --- | --- | --- |
-| [Live Trades](/api/market-data/trade-feed) | `wss://partner-api.bravadotrade.com/stream/polymarket/partner/trades` | HMAC | Server → client |
-| [Live Combos](/api/combos-data/stream) | `wss://partner-api.bravadotrade.com/stream/polymarket/partner/combos` | HMAC | Server → client |
-| [UMA resolution stream](/api/market-data/uma-websocket) | `wss://partner-api.bravadotrade.com/uma/ws` | HMAC | Server → client |
-| [Mempool Fills](/api/market-data/mempool-feed) (low-latency) | `wss://stream.bravadotrade.com/ws` | Partner | Bidirectional |
-| [Polymarket order books](/api/market-data/venue-order-books) | `wss://partner-api.bravadotrade.com/stream/polymarket/partner` | HMAC | Bidirectional |
-| [Predict.fun order books](/api/market-data/venue-order-books) | `wss://partner-api.bravadotrade.com/stream/predictfun/partner` | HMAC | Bidirectional |
-| [Open Orders](/api/market-data/open-orders) | `wss://partner-api.bravadotrade.com/stream/polymarket/partner` → `open_orders:all` | HMAC (per-user) | Bidirectional |
+Live snapshots are not historical replay. For the past:
 
-<Note>
-  Create an account in [Console](https://console.bravadotrade.com/signup), select an eligible paid plan with WebSockets access, and create a credential with `stream.read`. Sign the connection with [HMAC](/authentication). Usage belongs to the organisation that issued the key. [Open Orders](/api/market-data/open-orders) is additionally **per-user** — it resolves to one bound user (a master key names them with `X-Partner-User-Id`). The low-latency [Mempool Fills](/api/market-data/mempool-feed) feed is a partner tier — contact Bravado during onboarding to enable it.
-</Note>
+- **REST history** — wallet trades, PnL and venue-sourced price/volume series, described in [historical data](/api/market-data/historical-data).
+- **Captured Kalshi books** — point-in-time Kalshi order-book depth over the `/market-data/v1` REST family; see [captured Kalshi books](/api/market-data/kalshi-history).
+- **Source-verified on-chain history** — position and settlement events over a time range, in [on-chain events](/api/market-data/onchain-events#historical-rest).
+- **Custom delivery** — Parquet extracts, OHLCV, open-interest series and catalog integration, scoped per dataset with the team.
 
-## Historical data and custom delivery
+## Health
 
-Wallet trade history and PnL are available through [Data API](/products/data-api). REST price history and bounded volume series are described in [historical data coverage](/api/market-data/historical-data).
-
-For historical L2 events, Parquet extracts, OHLCV, open-interest series or a market catalog integration, contact us with your markets and date range. We can scope delivery from available archives and develop additional datasets. Coverage and delivery dates are agreed per dataset; these are not unrestricted self-service history endpoints.
-
-## Health and diagnostics
-
-Each feed exposes a plain HTTP status endpoint you can poll from a health check or dashboard:
+Each legacy feed exposes a plain HTTP status endpoint for health checks:
 
 <CodeGroup>
 
@@ -115,17 +115,27 @@ Each feed exposes a plain HTTP status endpoint you can poll from a health check 
 curl https://partner-api.bravadotrade.com/trade-feed/status
 ```
 
-```bash Order book feed
+```bash Order-book feed
 curl https://partner-api.bravadotrade.com/orderbook-feed/status
 ```
 
 </CodeGroup>
 
-The trade-feed status reports whether the upstream source is connected, how many trades it has emitted, the size of the recent buffer, and the current connected-client count.
+The authenticated door reports runtime health through a signed `GET /stream/health` (per-venue connected flags and a degraded union), and the mempool edge publishes its own `stats:polymarket:latency` stream and status endpoint.
 
 ## Related
 
-- [Live Trades](/api/market-data/trade-feed), a signed connection that receives data in under five minutes.
-- [Data API](/products/data-api), enrich the wallets you see trading with PnL, positions, history and combo analytics.
-- [Trade API](/products/trade-api), act on what you see by placing orders.
-- [Supported Prediction Markets](/markets/overview), venue coverage.
+<CardGroup cols={2}>
+  <Card title="Authentication" icon="key" href="/authentication">
+    The HMAC signing contract and browser-ticket flow.
+  </Card>
+  <Card title="Data API" icon="chart-line" href="/products/data-api">
+    Enrich the wallets you see trading with PnL, positions and history.
+  </Card>
+  <Card title="Trade API" icon="arrow-right-left" href="/products/trade-api">
+    Act on what you see by placing orders.
+  </Card>
+  <Card title="API credits" icon="coins" href="/api-credits">
+    How WebSocket delivery is metered.
+  </Card>
+</CardGroup>

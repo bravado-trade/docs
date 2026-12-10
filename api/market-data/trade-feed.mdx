@@ -1,77 +1,103 @@
 ---
-title: "Live Trades WebSocket"
-sidebarTitle: "Live Trades"
-description: "Subscribe to a realtime stream of every fill across all Polymarket prediction markets over a single Bravado WebSocket. Each trade arrives enriched with the trader's name and wallet address."
+title: "Live trades"
+sidebarTitle: "Live trades"
+description: "Every fill across every Polymarket market on one Bravado WebSocket — each already enriched with the trader's name and wallet. Subscribe to the whole hose or narrow it server-side."
 icon:
   name: "list"
   library: "lucide"
 ---
 
-For API integrations with Console usage and credit tracking, connect to
-`wss://partner-api.bravadotrade.com/stream/polymarket/partner/trades` using a
-Market Data key with `stream.read` and [HMAC authentication](/authentication).
-The server sends recent history, then every new trade across Polymarket markets.
-No subscription message is needed.
+A real-time stream of every fill across all Polymarket prediction markets, over a single authenticated WebSocket. The server sends a snapshot of recent trades on connect, then every new trade as it happens. Each trade arrives **enriched server-side** with the trader's display name and wallet, so you never fetch a profile client-side.
 
-The legacy Terminal `/trade-feed/ws` route has a separate access contract. New Console integrations must use the authenticated route above; adding an API key header to a different route does not select this usage-accounted feed.
+<Note>
+  Coverage today is Polymarket. By default the feed carries **every trade on every market** — tens per second (20–50/s in samples), so size your buffers for the whole hose. To receive only what you need, apply a [server-side filter](#server-side-subscription-filters). To follow one market's depth, use [order books](/api/market-data/venue-order-books).
+</Note>
 
-<Info>
-  Coverage today is Polymarket. By default the feed carries **every trade on every market**, not a selection of the active ones, and the rate varies with market activity — on the order of tens of trades per second (samples measured 20–50/s). Size your buffers and your UI for the whole hose. To receive only the trades your application needs, apply a [server-side subscription filter](#server-side-subscription-filters) instead of filtering client-side. To follow a specific market's book, use the [Order Books](/api/market-data/order-book) feed.
-</Info>
+## Base and authentication
 
-## Connect with usage tracking
-
-Your organisation needs an eligible paid plan with WebSockets access. Keep the secret on your server; browser-native WebSocket clients cannot set HMAC headers.
-
-Create a Market Data credential in [Console](https://console.bravadotrade.com/endpoints/ws_stream?section=keys).
-Save its key and secret locally as `BRAVADO_API_KEY` and `BRAVADO_API_SECRET`.
-
-```javascript Node.js
-import WebSocket from "ws";
-import { createHash, createHmac } from "node:crypto";
-
-const path = "/stream/polymarket/partner/trades";
-const timestamp = String(Date.now());
-const payload = [timestamp, "GET", path, createHash("sha256").update("").digest("hex")].join("\n");
-const signature = createHmac("sha256", process.env.BRAVADO_API_SECRET).update(payload).digest("hex");
-const ws = new WebSocket(`wss://partner-api.bravadotrade.com${path}`, {
-  headers: {
-    "X-BRAVADO-API-KEY": process.env.BRAVADO_API_KEY,
-    "X-BRAVADO-TIMESTAMP": timestamp,
-    "X-BRAVADO-SIGNATURE": signature,
-  },
-});
-ws.on("message", data => console.log(JSON.parse(data.toString())));
-ws.on("error", error => console.error(error.message));
-// Generate a fresh timestamp and signature for every reconnect.
+```text
+wss://partner-api.bravadotrade.com/stream/polymarket/partner/trades
 ```
 
-Snapshot and trade payloads use [WebSocket credits](/api-credits#authenticated-websocket-credits)
-for enrolled organisations: **1 credit per 100,000 uncompressed UTF-8 bytes**.
-Heartbeats and errors are not charged. Usage updates during an open connection;
-allow about a minute for batching, then refresh Console. The authenticated route
-sends heartbeat pings; Node's `ws` client responds automatically.
+Sign the upgrade with your **Market Data credential** (`stream.read`) from an organisation on an eligible paid plan. The signed payload is the same four-field HMAC as every REST call — see [Authentication](/authentication). Keep the secret server-side; a browser WebSocket cannot set the headers (use a [ticket](/products/market-data#base-and-authentication) instead). No subscription message is needed to receive the full tape.
+
+<Warning>
+  The legacy Terminal route `/trade-feed/ws` has a separate access contract and is reached with a browser ticket, not an HMAC key. New integrations must use the authenticated route above; adding an API-key header to a different route does not select this usage-accounted feed.
+</Warning>
+
+## Connect
+
+<CodeGroup>
+
+```javascript Node.js
+// npm install ws   —   import signHeaders from /authentication-examples
+import WebSocket from "ws";
+import { signHeaders } from "./bravado-auth.mjs";
+
+const url = "wss://partner-api.bravadotrade.com/stream/polymarket/partner/trades";
+const headers = signHeaders(
+  url.replace("wss://", "https://"), "GET", "",
+  process.env.BRAVADO_API_KEY, process.env.BRAVADO_API_SECRET,
+);
+
+const ws = new WebSocket(url, { headers });
+ws.on("message", data => console.log(JSON.parse(data.toString())));
+ws.on("error", error => console.error(error.message));
+// Generate a fresh signature for every reconnect.
+```
+
+```python Python
+import hashlib, hmac, json, os, time, asyncio
+import websockets  # pip install websockets
+
+HOST, PATH = "partner-api.bravadotrade.com", "/stream/polymarket/partner/trades"
+
+async def main():
+    ts = str(int(time.time() * 1000))
+    body_hash = hashlib.sha256(b"").hexdigest()
+    payload = f"{ts}\nGET\n{PATH}\n{body_hash}"
+    sig = hmac.new(os.environ["BRAVADO_API_SECRET"].encode(), payload.encode(), hashlib.sha256).hexdigest()
+    headers = {
+        "X-BRAVADO-API-KEY": os.environ["BRAVADO_API_KEY"],
+        "X-BRAVADO-TIMESTAMP": ts,
+        "X-BRAVADO-SIGNATURE": sig,
+    }
+    async with websockets.connect(f"wss://{HOST}{PATH}", additional_headers=headers) as ws:
+        async for message in ws:
+            print(json.loads(message))
+
+asyncio.run(main())
+```
+
+```bash wscat
+# Sign the bodyless GET over the canonical path, then connect.
+TS=$(date +%s000)
+SIG=$(printf '%s\nGET\n/stream/polymarket/partner/trades\n%s' "$TS" \
+      "$(printf '' | shasum -a 256 | cut -d' ' -f1)" \
+      | openssl dgst -sha256 -hmac "$BRAVADO_API_SECRET" -hex | awk '{print $NF}')
+
+wscat -c "wss://partner-api.bravadotrade.com/stream/polymarket/partner/trades" \
+  -H "X-BRAVADO-API-KEY: $BRAVADO_API_KEY" \
+  -H "X-BRAVADO-TIMESTAMP: $TS" \
+  -H "X-BRAVADO-SIGNATURE: $SIG"
+```
+
+</CodeGroup>
+
+Snapshot and trade payloads are metered as [WebSocket credits](/api-credits#authenticated-websocket-credits) — **1 credit per 100,000 uncompressed UTF-8 bytes**. Heartbeats and errors are not charged. The route sends heartbeat pings; Node's `ws` and the Python `websockets` client answer automatically.
 
 ## Frames
 
 Every message is a JSON object with a `type` field.
 
-### `snapshot`
+| `type` | When | Carries |
+| --- | --- | --- |
+| `snapshot` | Once, on connect | `trades[]` — the last 200 trades, newest first |
+| `trade` | Every new fill after the snapshot | `trade` — one trade object |
 
-Sent once, immediately on connect, so the feed does not start empty. It carries the **last 200 trades** as an array, newest first.
-
-The buffer is a fixed-count ring, not a time window. At the rates we have measured (20–50 trades per second) 200 trades is roughly four to ten seconds of history, and less than that when the market is busier — nowhere near thirty seconds, and not a fixed span you can rely on.
-
-```json
-{
-  "type": "snapshot",
-  "trades": [ /* array of trade objects, see below */ ]
-}
-```
+The snapshot is a fixed-count ring, not a time window. At 20–50 trades/s, 200 trades is roughly four to ten seconds of history — less when busier, and not a span you can rely on.
 
 ### `trade`
-
-Sent for every new fill after the snapshot.
 
 ```json
 {
@@ -99,38 +125,36 @@ Sent for every new fill after the snapshot.
 }
 ```
 
-The trade object in a `trade` frame and every element of the `snapshot` array share the same shape:
+The object in a `trade` frame and every element of the `snapshot` array share one shape:
 
 | Field | Type | Description |
 | --- | --- | --- |
-| `id` | string | Per-process identifier for the fill: two clients on the same instance see the same `id`, two instances do not. **Not stable across restarts or instances** — do not dedupe on it, see below. |
+| `id` | string | Per-process identifier. **Not stable across restarts or instances** — do not dedupe on it. |
 | `eventTitle` | string | Human-readable event title. May be empty if not yet resolved server-side. |
-| `marketQuestion` | string | The market question. May be empty, on the same rows where `eventTitle` is. |
-| `outcome` | string | The outcome traded, for example `"Yes"`, `"No"`, or a named outcome. |
+| `marketQuestion` | string | The market question. May be empty on the same rows as `eventTitle`. |
+| `outcome` | string | The outcome traded, e.g. `"Yes"`, `"No"`, or a named outcome. |
 | `side` | string | `"BUY"` or `"SELL"`. |
-| `price` | number | Fill price as a decimal probability between 0 and 1. |
-| `priceCents` | number | `price` rounded to whole cents, convenience field. |
-| `size` | number | Number of outcome tokens filled. |
-| `amount` | number | Notional value of the fill, `price × size`. |
-| `timestamp` | number | Fill time in Unix **milliseconds**. |
-| `assetId` | string | Outcome token ID. Use this to subscribe on the [Order Books](/api/market-data/order-book) feed. |
+| `price` | number | Fill price as a decimal probability, 0–1. |
+| `priceCents` | number | `price` rounded to whole cents. Convenience field. |
+| `size` | number | Outcome tokens filled. |
+| `amount` | number | Notional value, `price × size`. |
+| `timestamp` | number | Fill time, Unix **milliseconds**. |
+| `assetId` | string | Outcome token ID. Subscribe with it on [order books](/api/market-data/venue-order-books). |
 | `conditionId` | string | Market condition ID. May be empty. |
-| `eventSlug` | string | URL slug for the event. Optional. |
+| `eventSlug` | string | Event URL slug. Optional. |
 | `eventImage` | string | Event image URL. Optional. |
 | `trader` | string | The trader's wallet address. |
-| `traderName` | string | Display name or pseudonym for the wallet. May be empty when the trader has no profile name. |
+| `traderName` | string | Display name or pseudonym. May be empty. |
 | `traderImage` | string | Profile image URL. Optional. |
-| `transactionHash` | string | Polygon transaction hash for the fill. **The semantic key: dedupe on this.** Optional in the schema, but present on every trade we have observed. |
+| `transactionHash` | string | Polygon transaction hash. **The semantic key — dedupe on this.** |
 
 <Tip>
-  `assetId` links the two feeds. Watch the trade stream to discover which outcome tokens are active right now, then pass those IDs to the [Order Books](/api/market-data/order-book) feed to see depth for them. And `trader` links Market Data to [Data API](/products/data-api): take a wallet you see filling and pull its PnL, positions, and history.
+  `assetId` links the two feeds: watch the tape to discover active outcome tokens, then subscribe to their [books](/api/market-data/venue-order-books). `trader` links Market Data to the [Data API](/products/data-api): take a wallet you see filling and pull its PnL, positions and history.
 </Tip>
 
 ## Server-side subscription filters
 
-By default a connection receives every trade — connecting without any subscription message returns the full feed, exactly as before. To narrow the stream, send one or more `sub` messages after connecting. The server evaluates the filter and delivers only matching trades, so you receive (and, on the authenticated route, are billed for) just the data your application needs.
-
-Subscribe to the whole tape explicitly, or to a filtered view:
+A connection with no subscription message receives every trade. To narrow the stream, send one or more `sub` messages; the server evaluates the filter and delivers (and bills for) only matching trades.
 
 ```json
 { "op": "sub", "streams": ["trades:all"] }
@@ -151,58 +175,45 @@ Subscribe to the whole tape explicitly, or to a filtered view:
 }
 ```
 
-The server replies with a `subscribed` ack carrying a `subscription_id`, then a filtered `snapshot` of recent matching trades, then matching `trade` frames as they occur:
-
-```json
-{ "type": "subscribed", "subscription_id": "sub_1", "stream": "trades:filtered", "filters": { "wallets": ["0x..."], "min_notional": 5000 } }
-```
-
-### Filter fields
-
-Every field is optional. All are evaluated against the same trade object documented above.
+The server replies with a `subscribed` ack carrying a `subscription_id`, then a filtered `snapshot`, then matching `trade` frames.
 
 | Field | Matches | Notes |
 | --- | --- | --- |
-| `market_ids` / `condition_ids` | `conditionId` | On Polymarket the market id and condition id are the same value; the two fields are combined. A trade with no `conditionId` never matches a market/condition filter. |
+| `market_ids` / `condition_ids` | `conditionId` | On Polymarket the market id and condition id are one value; the two fields combine. A trade with no `conditionId` never matches. |
 | `token_ids` | `assetId` | The outcome token. |
-| `wallets` | `trader` | Compared case-insensitively. |
+| `wallets` | `trader` | Case-insensitive. |
 | `side` | `side` | `"BUY"` or `"SELL"`. |
-| `min_size` | `size` | Inclusive floor on outcome tokens filled. |
-| `min_notional` | `amount` | Inclusive floor on notional (`price × size`), in USD. |
+| `min_size` | `size` | Inclusive floor on outcome tokens. |
+| `min_notional` | `amount` | Inclusive floor on notional (`price × size`), USD. |
 
-### Filter logic
-
-Multiple values **within one field** are OR; **different fields** are AND. So:
-
-```json
-{ "wallets": ["A", "B"], "min_notional": 5000 }
-```
-
-means `(wallet A OR wallet B) AND notional >= 5000`.
-
-### Multiple subscriptions and live updates
-
-One connection may hold several subscriptions at once; each `sub` returns its own `subscription_id`, and a trade matching any of them is delivered once. Change a subscription without reconnecting:
+Multiple values **within one field** are OR; **different fields** are AND — so `{ "wallets": ["A","B"], "min_notional": 5000 }` means `(A or B) AND notional ≥ 5000`. One connection may hold several subscriptions; a trade matching any is delivered once. Change one live:
 
 ```json
 { "op": "update_subscription", "subscription_id": "sub_1", "add": { "wallets": ["0xabc"] }, "remove": { "wallets": ["0xdef"] } }
-```
-
-```json
 { "op": "unsub", "subscription_id": "sub_1" }
 ```
 
-The server acks each change (`filter_updated`, `unsubscribed`). An invalid filter — an unknown field, a bad value, or an empty `trades:filtered` filter — returns an `error` frame (`code: "INVALID_FILTER"`) and leaves any existing subscriptions untouched; an unknown op or stream returns `UNKNOWN_OP` / `UNKNOWN_STREAM`.
-
 <Note>
-  Filters are a delivery gate: a filtered `trade` frame is byte-for-byte the same payload as an unfiltered one, you simply receive fewer of them. Unsubscribing every subscription leaves the connection silent — reconnect, or `sub` to `trades:all`, to resume the full tape.
+  A filtered `trade` frame is byte-for-byte the same payload as an unfiltered one — you simply receive fewer. Unsubscribing every subscription leaves the connection silent; `sub` to `trades:all` to resume the full tape.
 </Note>
 
 ## Keep-alive and reconnect
 
-The authenticated route sends heartbeat pings; clients must respond with protocol pongs (most libraries do this automatically). If the socket drops, reconnect to receive a fresh `snapshot` and re-send any `sub` messages (subscriptions are per-connection and are not resumed across a reconnect); authenticated reconnects require a fresh timestamp and signature.
+The route sends heartbeat pings; clients must answer with protocol pongs (most libraries do). On a drop, reconnect to receive a fresh `snapshot` and re-send any `sub` messages — subscriptions are per-connection and are not resumed. Authenticated reconnects require a fresh timestamp and signature.
 
-Dedupe against trades already on screen using **`transactionHash`**, not `id`. `id` is built from a counter that lives in the serving process: it restarts from zero when the process does, and two instances give the same fill different ids. `transactionHash` identifies the fill itself.
+**Dedupe on `transactionHash`, never `id`.** `id` is built from a counter in the serving process: it restarts from zero when the process does, and two instances give the same fill different ids. `transactionHash` identifies the fill itself.
+
+## Errors
+
+Control frames are JSON with `type: "error"` and a `code`.
+
+| Code | Meaning |
+| --- | --- |
+| `INVALID_FILTER` | Unknown field, bad value, or an empty `trades:filtered` filter. Existing subscriptions are untouched. |
+| `UNKNOWN_OP` | The `op` was not `sub` / `unsub` / `update_subscription`. |
+| `UNKNOWN_STREAM` | The stream name is not served on this route. |
+
+A bad credential ends the request as an **HTTP status** (e.g. `401`) on the upgrade — before the WebSocket exists — so it is never delivered as a frame.
 
 ## Health
 
@@ -210,10 +221,21 @@ Dedupe against trades already on screen using **`transactionHash`**, not `id`. `
 curl https://partner-api.bravadotrade.com/trade-feed/status
 ```
 
-Returns whether the upstream source is connected, total trades emitted, recent-buffer size, and connected-client count.
+Reports whether the upstream source is connected, total trades emitted, recent-buffer size, and connected-client count.
 
 ## Related
 
-- [Order Books WebSocket](/api/market-data/order-book), live depth for a specific asset.
-- [Market Data overview](/products/market-data).
-- [Data API](/products/data-api), enrich the wallets you see trading.
+<CardGroup cols={2}>
+  <Card title="Order books" icon="layers" href="/api/market-data/venue-order-books">
+    Live depth for the assets you see trading.
+  </Card>
+  <Card title="Confirmed fills" icon="check-check" href="/api/market-data/confirmed-fills">
+    The chain-confirmed tape, resumable by block.
+  </Card>
+  <Card title="Data API" icon="chart-line" href="/products/data-api">
+    Enrich the wallets you see trading.
+  </Card>
+  <Card title="API credits" icon="coins" href="/api-credits#authenticated-websocket-credits">
+    How delivery is metered.
+  </Card>
+</CardGroup>

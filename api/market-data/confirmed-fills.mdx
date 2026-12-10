@@ -1,22 +1,28 @@
 ---
-title: "Confirmed fills WebSocket"
+title: "Confirmed fills"
 sidebarTitle: "Confirmed fills"
-description: "Every confirmed Polymarket OrderFilled on one authenticated socket, all wallets or a wallet set, with role, counterparty, builder code, fee and market metadata on each frame. Resumable by block and log index."
+description: "Every confirmed Polymarket OrderFilled on one authenticated socket — all wallets or a wallet set — with role, counterparty, builder code, fee and market metadata on each frame. Resumable by block and log index."
+icon:
+  name: "check-check"
+  library: "lucide"
 ---
 
-A real-time tape of every **confirmed** Polymarket `OrderFilled` event, for all wallets or for a set of wallets you choose. Each frame is one fill row read from the chain record after its block is final in our warehouse. For the lowest-latency (pre-block) signal, use the [mempool feed](/api/market-data/mempool-feed) instead.
+A real-time tape of every **confirmed** Polymarket `OrderFilled` event, for all wallets or for a wallet set you choose. Each frame is one fill row read from the chain record after its block is final in our warehouse — and the tape is resumable, so a reconnecting client replays exactly the gap it missed. For the lowest-latency, pre-block signal, use the [mempool feed](/api/market-data/mempool-feed) instead.
 
-- **Venue: Polymarket only.**
-- **Exchange scope: CLOB V2.** Fills from the CTF Exchange V2 and the NegRisk CTF Exchange V2. ExchangeV3 (combo markets, live since about 2026-11-02) fills are not on this tape yet. Combo settlements have their own [combos stream](/api/combos-data/stream).
-- **Credential:** a **Market Data** key (`stream.read`), signed like [Live Trades](/api/market-data/trade-feed#connect-with-usage-tracking) with `path` set to `/stream/polymarket/partner/fills`. Metered like Live Trades.
+- **Venue:** Polymarket only.
+- **Exchange scope:** CLOB V2 — fills from the CTF Exchange V2 and the NegRisk CTF Exchange V2. ExchangeV3 (combo markets) fills are not on this tape; combo settlements have their own [combos stream](/api/combos-data/stream).
 
-## Connect and subscribe
+## Base and authentication
 
 ```text
 wss://partner-api.bravadotrade.com/stream/polymarket/partner/fills
 ```
 
-A new connection subscribes to nothing. Subscribe in band:
+Sign the upgrade with a **Market Data credential** (`stream.read`), exactly as for [live trades](/api/market-data/trade-feed#connect) with `path` set to `/stream/polymarket/partner/fills`. Metered like live trades. A new connection subscribes to nothing — a bare connect forwards nothing, so it never floods.
+
+## Subscribe
+
+Subscribe in band:
 
 ```json
 {"op":"sub","streams":["confirmed_fills:all"]}
@@ -31,7 +37,9 @@ A new connection subscribes to nothing. Subscribe in band:
 | `confirmed_fills:all` | Every confirmed fill. |
 | `confirmed_fills:wallets` | Only fills whose `user` is in your wallet set. Change the set live with `update_filter`. |
 
-**Resume.** Send the `block_number` and `log_index` of the last frame you processed. The server replays everything after it, then continues live. A token that is too old is refused with `RESUME_TOO_STALE`. Without a token, the stream starts at the current tip.
+On a `sub`, the server acks and sends a `snapshot` of recent matching fills, then live frames.
+
+**Resume.** Send the `block_number` and `log_index` of the last frame you processed. The server replays everything after it, then continues live, acking with a `resumed` frame (`from`, `to`, `delivered`). A token too far behind is refused with `RESUME_TOO_STALE` (carrying `max_resume_blocks`). Without a token, the stream starts at the current tip.
 
 ## Frame
 
@@ -53,7 +61,7 @@ A new connection subscribes to nothing. Subscribe in band:
 
 Money and shares are fixed-scale decimal **strings** (6 decimals), never JSON numbers. An unknown price is `null`, never `0`.
 
-**One match produces several frames.** Polymarket emits one `OrderFilled` per order in a match: one for each maker order, plus one for the taker order. Each is its own frame.
+**One match produces several frames.** Polymarket emits one `OrderFilled` per order in a match — one for each maker order, plus one for the taker order. Each is its own frame.
 
 <ResponseField name="user" type="string">The owner of this row's order (the maker of this `OrderFilled`). `side`, `shares_normalized` and `price` are from this owner's point of view.</ResponseField>
 <ResponseField name="side" type="string">`BUY` or `SELL`.</ResponseField>
@@ -66,18 +74,37 @@ Money and shares are fixed-scale decimal **strings** (6 decimals), never JSON nu
 <ResponseField name="fee" type="string">The fee charged to **this row's order**, pUSD, 6 decimals, as logged on chain. The taker order usually pays it; maker rows are usually `"0.000000"`.</ResponseField>
 <ResponseField name="role" type="string">`taker` when this row is the taker order's fill, else `maker`. Absent when it cannot be determined.</ResponseField>
 <ResponseField name="taker" type="string">The raw `taker` of the log: the counterparty (the taker order's owner) on a maker row, and the exchange contract itself on the taker-order row.</ResponseField>
-<ResponseField name="builder" type="string | null">The builder code (bytes32) of **this row's own order**: the taker's builder on the taker-order row, each maker's own builder on its row. `null` means the order carried no builder code. **Absent** means it is not known on this read path (a resumed wallet-set replay does not carry it).</ResponseField>
-<ResponseField name="condition_id · outcome_index · outcome · neg_risk · market_slug · title" type="string">Market metadata for the token, looked up server-side. Each field is **absent** when we have no value for it (for example, a market synced moments ago). It is never sent as `""`, `0` or `false` to mean unknown.</ResponseField>
+<ResponseField name="builder" type="string | null">The builder code (bytes32) of **this row's own order**. `null` means the order carried no builder code. **Absent** means it is not known on this read path (a resumed wallet-set replay does not carry it).</ResponseField>
+<ResponseField name="condition_id · outcome_index · outcome · neg_risk · market_slug · title" type="string">Market metadata for the token, looked up server-side. Each field is **absent** when we have no value (e.g. a market synced moments ago) — never sent as `""`, `0` or `false` to mean unknown.</ResponseField>
 
 <Note>
-**Builder attribution.** Summing volume per `builder` over frames is correct attribution: each row carries its own order's builder. The sum across all builders is **routed order volume**, about **2× the matched volume**, because both sides of a match are rows. The builder's share of the fee is not on chain: one `fee` is charged per order and paid to Polymarket's fee receiver. Builder fees are not served on this tape.
+  **Builder attribution.** Summing volume per `builder` over frames is correct attribution — each row carries its own order's builder. The sum across all builders is **routed order volume**, about **2× the matched volume**, because both sides of a match are rows. The builder's share of the fee is not on chain: one `fee` is charged per order and paid to Polymarket's fee receiver. Builder fees are not served on this tape.
 </Note>
 
-<Warning>
-**`dedup_key` changed format on 2026-11-12**: from `tx_hash:token_id:user` to `tx_hash:log_index` (for example `"0x…:71321045…:0x…"` → `"0x…:4"`). The old key collided for distinct fills of one wallet in one transaction, and those fills were dropped as duplicates. If you only compare `dedup_key` values, accept the new format and nothing else changes. If you parsed it, read `tx_hash` and `log_index` from their own fields.
-</Warning>
+## Errors
+
+| Code | Meaning |
+| --- | --- |
+| `UNKNOWN_STREAM` | Expected `confirmed_fills:all` or `confirmed_fills:wallets`. |
+| `UNKNOWN_OP` | The `op` was not `sub` / `update_filter` / `unsub` / `resume`. |
+| `RESUME_TOO_STALE` | The resume token is more than `max_resume_blocks` behind — reconnect without a token. |
+| `RESUME_FAILED` | The resume replay failed; the live tail continues. |
+
+A slow consumer whose buffer backs up is disconnected rather than buffered — one slow consumer never delays another or the shared tailer.
 
 ## Related
 
-- [Mempool feed](/api/market-data/mempool-feed): the same fills before the block, with the pending → mined lifecycle.
-- [Live Trades](/api/market-data/trade-feed): the venue trade feed.
+<CardGroup cols={2}>
+  <Card title="Mempool feed" icon="zap" href="/api/market-data/mempool-feed">
+    The same fills before the block, with the pending→mined lifecycle.
+  </Card>
+  <Card title="Live trades" icon="list" href="/api/market-data/trade-feed">
+    The venue-mirrored trade feed.
+  </Card>
+  <Card title="On-chain events" icon="boxes" href="/api/market-data/onchain-events">
+    Splits, merges, redemptions and resolutions.
+  </Card>
+  <Card title="Data API" icon="chart-line" href="/products/data-api">
+    Cross-reference the wallets you see filling.
+  </Card>
+</CardGroup>
