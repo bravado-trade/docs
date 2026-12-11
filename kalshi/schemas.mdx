@@ -108,9 +108,8 @@ so nothing is rounded through a float on the way to you.
 ### `book_snapshots` — full order book, periodically
 
 <Note>
-  **Rolling out.** `book_snapshots` is being rebuilt and opens for export soon. Until then, rebuild
-  any book you need from `book_events` (below), which
-  is live and carries the same depth, change by change.
+  **Rolling out.** `book_snapshots` is rolling out; until then, rebuild any book from `book_events`
+  (below), which is live and carries the same depth, change by change.
 </Note>
 
 One row per price level per book state. Rows that share `market_ticker` and `snapshot_ts_ms` form

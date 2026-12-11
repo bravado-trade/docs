@@ -20,12 +20,7 @@ Oversized responses return `413` — narrow the window or page down. On a native
 
 Requests are metered against your key's **`analytics` rate bucket** and a **credit ceiling** (a `402`
 when exhausted). Each API call costs **1 credit**; the [bulk export](/kalshi/bulk-export) adds a
-**per-byte** charge on delivery:
-
-| Dataset | Price |
-| --- | --- |
-| `book_events` (L2 depth) | 250 credits / GiB |
-| `book_snapshots` (L2 depth, rolling out) | 250 credits / GiB |
+charge for the bytes delivered.
 
 Discovery, estimates and samples are free (1 credit each, no bytes). The estimate step returns the
 exact cost for your scope before you download, so a bulk export never exceeds what you approved. See

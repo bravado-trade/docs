@@ -351,6 +351,10 @@
       "destination": "/kalshi/bulk-export"
     },
     {
+      "source": "/kalshi/historical-depth",
+      "destination": "/kalshi/bulk-export"
+    },
+    {
       "source": "/markets/polymarket/uma-resolution",
       "destination": "/products/uma-api"
     },

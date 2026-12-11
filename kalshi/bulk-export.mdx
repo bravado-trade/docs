@@ -36,7 +36,7 @@ organisation (`enabledDataVenues` includes `kalshi`). See [Authentication](/kals
 <Steps>
   <Step title="Browse">
     `GET /bulk/catalog` describes every dataset: field schemas, coverage by day, partitioning and
-    whether a sample is ready. `GET /bulk/datasets` lists what you can export, its price per GiB and
+    whether a sample is ready. `GET /bulk/datasets` lists what you can export, its price and
     the limits that apply to your organisation.
   </Step>
   <Step title="Estimate the cost">
@@ -95,8 +95,9 @@ From 2026-11-22, `book_events` carries every market from two capture replicas; r
 one session at a time, as described in [Replicas and sessions](/kalshi/schemas#replicas-and-sessions).
 Older hours come from our earlier capture, and most hours from 2026-10-28 to 2026-11-21 carry three
 additional columns, listed in [Older hours](/kalshi/schemas#older-hours-three-additional-columns).
-While `book_snapshots` rolls out, `/bulk/estimate` and `/bulk/book_snapshots` answer
-`409 DATASET_ROLLING_OUT`, which names what is available now and costs nothing.
+While a dataset is **Rolling out**, `/bulk/estimate` and `/bulk/{dataset}` answer
+`409 DATASET_ROLLING_OUT` before any credit is spent, and the body's `available_now` names the
+datasets you can export now. The catalogue reports each dataset's `status` (`live` or `rolling_out`).
 
 Kalshi closes every Thursday 08:00–10:00 UTC (03:00–05:00 US Eastern): those hours are thin, not
 missing.
@@ -106,12 +107,7 @@ with Arrow, Polars, pandas, DuckDB or Spark.
 ## Pricing
 
 Bulk export is metered **by bytes delivered**, on top of the 1-credit-per-call base, under a daily
-byte cap:
-
-| Dataset | Price |
-| --- | --- |
-| `book_events` | 250 credits / GiB |
-| `book_snapshots` (rolling out) | 250 credits / GiB |
+byte cap.
 
 The estimate step returns the figure for your scope before you download, so a bulk export never
 costs more than you approved. See [API Credits](/api-credits) and [Limits](/kalshi/limits).

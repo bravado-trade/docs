@@ -6,7 +6,7 @@ icon: "coins"
 ---
 
 Usage is measured in **API credits**. The model is deliberately simple: most reads cost **one credit
-per call**, bulk data is metered **per byte** on delivery, and every key draws against a shared
+per call**, bulk data is metered **by the bytes delivered**, and every key draws against a shared
 **credit ceiling**. Two limits gate every request — the per-key **rate bucket** (requests per
 window) and the organisation's **credit ceiling** (total spend).
 
@@ -17,7 +17,7 @@ window) and the organisation's **credit ceiling** (total spend).
 | **1 credit / call** | A standard Data API read costs one credit, regardless of how many records it returns. |
 | **Rate bucket** | Each key has an `analytics` rate bucket. Exceed it and the request is throttled — `429`, respect `Retry-After`. |
 | **Credit ceiling** | Calls draw against the organisation's included allowance. When it is exhausted the request is refused with **`402`** until the allowance resets or you upgrade. |
-| **Byte-metered bulk** | [Bulk Parquet exports](/kalshi/bulk-export) add a per-byte charge on delivery, priced by dataset class. |
+| **Byte-metered bulk** | [Bulk Parquet exports](/kalshi/bulk-export) add a charge for the bytes delivered. |
 
 ## Credit cost by product
 
@@ -26,7 +26,7 @@ window) and the organisation's **credit ceiling** (total spend).
 | Data API (wallet analytics) | HTTP | 1 credit / request |
 | Combos Data | HTTP | 1 credit / request |
 | UMA resolution (REST) | HTTP | 1 credit / successful response |
-| Historical order-book depth | HTTP | 1 credit / request |
+| Historical order-book depth ([bulk export](/kalshi/bulk-export)) | HTTP | 1 credit / request, plus the bytes delivered |
 | Discovery, estimates and samples | HTTP | 1 credit / request, no bytes |
 | Live order books & trades (authenticated) | WSS `/partner` | 1 credit / 100,000 payload bytes (enrolled orgs) |
 | UMA lifecycle stream | WSS `/uma/ws` | 0.75 credit / delivered message |
@@ -39,15 +39,10 @@ window) and the organisation's **credit ceiling** (total spend).
   metered separately, by bytes scanned.
 </Note>
 
-## Bulk export: per byte
+## Bulk export: by bytes delivered
 
-A standard read is one credit. A [bulk Parquet export](/kalshi/bulk-export) can return gigabytes, so
-it is priced per byte on delivery, by dataset:
-
-| Dataset | Price |
-| --- | --- |
-| Kalshi `book_events` (L2 depth) | **250 credits / GiB** |
-| Kalshi `book_snapshots` (L2 depth, rolling out) | **250 credits / GiB** |
+A standard read is one credit. A [bulk Parquet export](/kalshi/bulk-export) of Kalshi historic
+order-book depth can return gigabytes, so it is metered by the bytes delivered.
 
 Discovery, estimates and samples are free of byte charges (1 credit each). The **estimate step
 returns the exact cost for your scope before you download**, so a bulk export never exceeds what you
