@@ -1,19 +1,20 @@
 ---
 title: "Bulk Parquet export"
 sidebarTitle: "Bulk export"
-description: "Pull whole ranges of Kalshi order-book depth as Parquet files. Discover the dataset, see the exact cost before you buy, download a sample, then export over presigned links."
+description: "Pull whole ranges of Kalshi order-book depth as Parquet files. Browse the catalogue, see the exact cost before you buy, download a sample, then export over presigned links."
 icon: "download"
 ---
 
-For backtests and audits you usually want a whole range at once, not point reads. The bulk export
-delivers Kalshi historical depth as **Parquet** files over presigned links — and tells you the exact
-cost **before** you commit. Discover, estimate, sample, export. No surprises.
+For backtests and audits you usually want a whole range at once. The bulk export delivers Kalshi
+order-book depth as **Parquet** files over presigned links, and tells you the cost **before** you
+commit. Browse, estimate, sample, export.
 
 <Note>
-  Bulk export is the one Kalshi surface that needs a **second entitlement** beyond the Kalshi data
-  grant: the `historic_orderbook_depth` product (scope `historic_depth.read`). Both are self-serve
-  from the [console](https://console.bravadotrade.com) — subscribe and the grant plus an
-  endpoint-bound key are provisioned automatically.
+  Browsing the catalogue, estimating and sampling need only the **Data API** (`analytics.read`) and
+  the Kalshi data grant. Downloading the full export adds the `historic_orderbook_depth` product
+  (scope `historic_depth.read`). Both are self-serve from the
+  [console](https://console.bravadotrade.com): subscribe and the grant plus an endpoint-bound key are
+  provisioned automatically.
 </Note>
 
 ## Base & authentication
@@ -22,28 +23,34 @@ cost **before** you commit. Discover, estimate, sample, export. No surprises.
 https://partner-api.bravadotrade.com/market-data/v1/bulk
 ```
 
-Sign with your **Data API credential** (`analytics.read` **and** `historic_depth.read`), with the
-**Kalshi data grant** (`enabledDataVenues` includes `kalshi`). See [Authentication](/kalshi/authentication).
+Sign every request with your **Data API credential**, with the **Kalshi data grant** on your
+organisation (`enabledDataVenues` includes `kalshi`). See [Authentication](/kalshi/authentication).
+
+| Routes | Scope |
+| --- | --- |
+| `/bulk/catalog`, `/bulk/datasets`, `/bulk/estimate`, `/bulk/{dataset}/sample` | `analytics.read` |
+| `/bulk/{dataset}` | `analytics.read` **and** `historic_depth.read` |
 
 ## The flow
 
 <Steps>
-  <Step title="Discover">
-    `GET /bulk/datasets` lists the available datasets — venue, schema, coverage, size. Discovery,
-    estimates and samples are **free** (metered at 1 credit per call, no bytes).
+  <Step title="Browse">
+    `GET /bulk/catalog` describes every dataset: field schemas, coverage by day, partitioning and
+    whether a sample is ready. `GET /bulk/datasets` lists what you can export, its price per GiB and
+    the limits that apply to your organisation.
   </Step>
   <Step title="Estimate the cost">
-    Scope a dataset to a range and instruments and get the **exact** byte size and credit cost back,
-    without running the export. See the price before you buy.
+    `GET /bulk/estimate` scopes a dataset to a day range and returns the bytes and credits a manifest
+    would grant, without running the export. See the price before you buy.
   </Step>
   <Step title="Sample">
-    Download a small, pre-generated slice to validate the schema against your pipeline before paying
-    for the full range.
+    `GET /bulk/{dataset}/sample` returns a presigned link to a small, pre-cut slice, so you can
+    validate the schema against your pipeline before paying for the full range. No bytes are metered.
   </Step>
   <Step title="Export">
-    `GET /bulk/{dataset}` returns a manifest of **presigned S3 links** to the Parquet objects.
-    Download directly from storage — the API serves only the manifest, so throughput scales with
-    storage, not with us.
+    `GET /bulk/{dataset}?from=…&to=…` returns a manifest of **presigned S3 links** to the Parquet
+    objects. Download directly from storage: the API serves only the manifest, so throughput scales
+    with storage, not with us.
   </Step>
 </Steps>
 
@@ -51,45 +58,68 @@ Sign with your **Data API credential** (`analytics.read` **and** `historic_depth
 
 | Method & path | Cost | Returns |
 | --- | --- | --- |
-| `GET /bulk/datasets` | Free (1 credit) | Catalogue: datasets, schemas, coverage, size; estimate and sample live here |
-| `GET /bulk/{dataset}` | Metered by bytes | A manifest of presigned Parquet object links for the scoped range |
+| `GET /bulk/catalog` | 1 credit, no bytes | Datasets grouped by venue, with field schemas, coverage, partitioning and sample details |
+| `GET /bulk/datasets` | 1 credit, no bytes | Exportable datasets (`name`, `description`, `partitioned_by`, `per_ticker_slice`, `credits_per_gib`) plus `max_range_days`, `max_objects_per_manifest`, `presign_ttl_seconds` and `daily_bytes_cap` |
+| `GET /bulk/estimate` | 1 credit, no bytes | `bytes`, `credits`, the USD equivalent at your plan's rates, and `exact` / `basis` saying whether the figure is a quote or a ceiling |
+| `GET /bulk/{dataset}/sample` | 1 credit, no bytes | A presigned link to one pre-cut sample object |
+| `GET /bulk/{dataset}` | 1 credit + bytes delivered | A manifest of presigned Parquet object links for the scoped range |
 
-## Datasets & schemas
+### Query parameters
 
-| Dataset | Schema | Granularity |
+| Parameter | Routes | Meaning |
 | --- | --- | --- |
-| `book_l2` | L2 order-book depth — snapshots and every change | Point-in-time depth over capture time |
-| `tape_l3` | L3 order-level tape (where available) | Order-level events |
+| `from` | `/bulk/{dataset}`, `/bulk/estimate` | **Required.** First UTC day, inclusive, `YYYY-MM-DD` |
+| `to` | `/bulk/{dataset}`, `/bulk/estimate` | **Required.** Last UTC day, inclusive, `YYYY-MM-DD` |
+| `dataset` | `/bulk/estimate` | **Required.** `book_snapshots` or `book_events` |
+| `ticker` | `/bulk/{dataset}`, `/bulk/estimate` | Optional. One market ticker. On `/bulk/{dataset}` it requests a single-market slice: the first call answers `202` with `retry_after_seconds`, and repeating the same request returns the manifest once the slice is cut |
+| `tickers` | `/bulk/estimate` | Optional. Up to 50 market tickers, comma-separated |
 
-Parquet files are standard `PAR1` columnar objects — read them with Arrow, Polars, pandas, DuckDB or
-Spark. Field definitions are in [Schemas](/kalshi/schemas).
+```bash
+curl -s "https://partner-api.bravadotrade.com/market-data/v1/bulk/book_events?from=2026-12-10&to=2026-12-10" \
+  -H "X-BRAVADO-API-KEY: $KEY" -H "X-BRAVADO-TIMESTAMP: $TS" -H "X-BRAVADO-SIGNATURE: $SIG"
+```
+
+Each manifest object carries its `size_bytes`, a base64 `content_sha256` when its provenance is
+`verified`, and a `provenance_url` for the partition's provenance record. Presigned URLs support HTTP
+range requests and stay valid until `presign_expires_at`; request the manifest again for fresh links.
+
+## Datasets
+
+| Dataset | Contents | Granularity |
+| --- | --- | --- |
+| `book_snapshots` | Full Kalshi order book for every market, taken periodically | One row per price level per book state |
+| `book_events` | Every order-book message (`snapshot` and `delta`) with capture lineage | One row per price level per message |
+
+Both are L2 depth, partitioned by `dt` and `hh`: one object per UTC hour, covering every market.
+Columns are in [Schemas](/kalshi/schemas). Files are standard `PAR1` columnar objects — read them
+with Arrow, Polars, pandas, DuckDB or Spark.
 
 ## Pricing
 
 Bulk export is metered **by bytes delivered**, on top of the 1-credit-per-call base, under a daily
 byte cap:
 
-| Dataset class | Price |
+| Dataset | Price |
 | --- | --- |
-| L2 depth (`book_l2`) | 250 credits / GiB |
-| L3 tape (`tape_l3`) | 1,250 credits / GiB |
+| `book_snapshots` | 250 credits / GiB |
+| `book_events` | 250 credits / GiB |
 
-The estimate step returns the exact figure for your scope before you download, so a bulk export never
+The estimate step returns the figure for your scope before you download, so a bulk export never
 costs more than you approved. See [API Credits](/api-credits) and [Limits](/kalshi/limits).
 
 ## Why presigned delivery
 
 The export manifest points straight at storage, so your download never bottlenecks on the API. A
-large multi-gigabyte range downloads at storage throughput, in parallel, and the manifest is
-re-fetchable until it expires — reconnects resume where you left off.
+large multi-gigabyte range downloads at storage throughput, in parallel, and range requests let a
+download resume where it left off.
 
 ## Next
 
 <CardGroup cols={2}>
   <Card title="Schemas" icon="table" href="/kalshi/schemas">
-    Field-by-field definitions for the Parquet datasets.
+    Column-by-column definitions for `book_snapshots` and `book_events`.
   </Card>
-  <Card title="Historical depth (REST)" icon="clock-rotate-left" href="/kalshi/historical-depth">
-    Point and range reads over REST, when you don't need whole files.
+  <Card title="Coverage" icon="map" href="/kalshi/coverage">
+    Which days and markets are captured, before you scope a range.
   </Card>
 </CardGroup>

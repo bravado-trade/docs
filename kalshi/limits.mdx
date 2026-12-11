@@ -24,10 +24,10 @@ Requests are metered against your key's **`analytics` rate bucket** and a **cred
 when exhausted). Each API call costs **1 credit**; the [bulk export](/kalshi/bulk-export) adds a
 **per-byte** charge on delivery:
 
-| Dataset class | Price |
+| Dataset | Price |
 | --- | --- |
-| L2 depth (`book_l2`) | 250 credits / GiB |
-| L3 tape (`tape_l3`) | 1,250 credits / GiB |
+| `book_snapshots` (L2 depth) | 250 credits / GiB |
+| `book_events` (L2 depth) | 250 credits / GiB |
 
 Discovery, estimates and samples are free (1 credit each, no bytes). The estimate step returns the
 exact cost for your scope before you download, so a bulk export never exceeds what you approved. See
