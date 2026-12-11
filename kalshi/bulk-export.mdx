@@ -90,6 +90,10 @@ range requests and stay valid until `presign_expires_at`; request the manifest a
 | `book_events` | **Live** | Every order-book message (`snapshot` and `delta`) with capture lineage | One row per price level per message |
 | `book_snapshots` | **Rolling out** | Full Kalshi order book for every market, taken periodically | One row per price level per book state |
 
+While a dataset is **Rolling out**, `/bulk/estimate` and `/bulk/{dataset}` answer
+`409 DATASET_ROLLING_OUT` before any credit is spent, and the body's `available_now` names the datasets
+you can export now. The catalogue reports each dataset's `status` (`live` or `rolling_out`).
+
 Both are L2 depth, partitioned by `dt` and `hh`: one object per UTC hour, covering every market.
 Columns are in [Schemas](/kalshi/schemas). Files are standard `PAR1` columnar objects — read them
 with Arrow, Polars, pandas, DuckDB or Spark.
@@ -97,18 +101,8 @@ with Arrow, Polars, pandas, DuckDB or Spark.
 ## Pricing
 
 Bulk export is metered **by bytes delivered**, on top of the 1-credit-per-call base, under a daily
-byte cap, at your plan's price per GB:
-
-| Plan | Price | In credits |
-| --- | --- | --- |
-| Build | **\$10 / GB** | 12,500 credits / GB |
-| Accelerate | **\$8 / GB** | 26,667 credits / GB |
-| Scale | **\$5 / GB** | 16,667 credits / GB |
-| Enterprise | Custom | Custom |
-
-Historic order-book depth is available on **Build and above**, at the same price for both datasets:
-`book_events` (Live) and `book_snapshots` (Rolling out). A GB is 10<sup>9</sup> bytes, and delivery
-is billed in whole GB, rounded up. Plan details are on the [pricing page](https://bravadotrade.com/pricing).
+byte cap, at your plan's price per GB. Prices by plan are in
+[API Credits](/api-credits#bulk-export-per-gb).
 
 The estimate step returns the figure for your scope before you download, so a bulk export never
 costs more than you approved. See [API Credits](/api-credits) and [Limits](/kalshi/limits).
