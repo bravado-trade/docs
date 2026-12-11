@@ -1,11 +1,11 @@
 ---
 title: "Trades"
 sidebarTitle: "/trades"
-description: "The Polymarket V2 fill tape: every OrderFilled of the CTF Exchange V2 and NegRisk CTF Exchange V2 in a required window of up to 31 days, newest first, filterable by up to 100 wallets, market, builder, side, role and size. Unknown labels are null with a provenance flag."
+description: "The Polymarket V2 fill tape: every OrderFilled of the CTF Exchange V2 and NegRisk CTF Exchange V2 newest first, over the whole history or any time window, filterable by up to 100 wallets, market, builder, side, role and size. Unknown labels are null with a provenance flag."
 icon: "list"
 ---
 
-Lists order fills of the Polymarket V2 exchanges, newest first. Every request needs a time window of at most 31 days (`start_time` and `end_time`). Fixed to Polymarket, no `venue` parameter.
+Lists order fills of the Polymarket V2 exchanges, newest first. The time window is optional: leave out `start_time` to read from the first fill held and `end_time` to read up to the latest one, then follow `pagination_key` through as much history as you need. Fixed to Polymarket, no `venue` parameter.
 
 - **Exchange scope `ctf_v2`** (stated in every response): CTF Exchange V2 and NegRisk CTF Exchange V2 `OrderFilled`. **V1 exchange history and ExchangeV3 combo orders are not served** — `coverage.v1_history` and `coverage.combo` are always `false`.
 - **One row is one order's fill.** A match between a taker and several makers is one row per order: a `taker` row for the aggressor and a `maker` row for each resting order. `wallet` owns the order of that row, `side` is that wallet's own side, and `taker` is always the real taker address (`maker` is `null` on a taker row).
@@ -24,16 +24,16 @@ Sign with your **Data API credential** (`analytics.read`). See [Authentication](
 
 | Method & path | Description |
 | --- | --- |
-| `GET /trades` | The V2 fill tape in a window of up to 31 days |
+| `GET /trades` | The V2 fill tape, optionally within a time window |
 
 ## Parameters
 
-All query parameters. `start_time` and `end_time` are **required**.
+All query parameters. Every parameter is optional.
 
 | Parameter | Type | Required | Description |
 | --- | --- | --- | --- |
-| `start_time` | integer | Yes | Window start, unix **seconds** (inclusive). A millisecond value fails the upstream span rule. |
-| `end_time` | integer | Yes | Window end, unix **seconds** (exclusive). `end_time − start_time` must be > 0 and ≤ 31 days. |
+| `start_time` | integer | No | Window start, unix **seconds** (inclusive). Leave it out to read from the first fill held. |
+| `end_time` | integer | No | Window end, unix **seconds** (exclusive). Leave it out to read up to the latest fill. When both are set, `start_time` must be before `end_time`. Any window length works. |
 | `addresses` | string | No | Comma-separated wallet addresses (`0x` + 40 hex), at most **100 distinct** — the wallets whose orders filled. |
 | `condition_id` | string | No | Keep fills of one market: `0x` + 64 hex. An unknown market is a `404`. |
 | `token_id` | string | No | Keep fills of one outcome token (decimal). |
@@ -157,15 +157,14 @@ Illustrative. `shares`, `usd` and `fee` are whole pUSD / share units (up to 6 de
 | `data[].fee` | number | On-chain `OrderFilled` fee in pUSD. |
 | `data[].builder` | string \| null | The order's builder code (`0x` + 64 hex), or `null`. The builder's own fee share is not on chain and is not served. |
 
-Fills are ordered by block then log index, newest first; paging is keyset-based. One request reads a bounded span of the window, so a **narrow filter** can yield a short or empty page while `has_more` is `true` — follow `pagination_key` until `has_more` is `false`.
+Fills are ordered by block then log index, newest first; paging is keyset-based. One request reads a bounded span of the window, so a **narrow filter** can yield a short or empty page while `has_more` is `true` — follow `pagination_key` until `has_more` is `false`. Without a window, one `pagination_key` walks the whole history, so reading an older market only needs its `condition_id`.
 
 ## Errors
 
 | Status | Code | Meaning |
 | --- | --- | --- |
-| 400 | `unknown_param`, `invalid_param` | An undeclared/repeated key, a malformed value, or a missing `start_time`/`end_time`. |
+| 400 | `unknown_param`, `invalid_param` | An undeclared/repeated key or a malformed value. |
 | 400 | `invalid_window` | `start_time` is not before `end_time`. |
-| 400 | `window_too_large` | The window is longer than 31 days. |
 | 400 | `too_many_addresses` | More than 100 distinct addresses. |
 | 400 | `invalid_range` | `min_shares` above `max_shares`, or `min_usd` above `max_usd`. |
 | 400 | `invalid_pagination_key` | The cursor is not a trades cursor, or was issued for a different window or filters. |
