@@ -64,6 +64,12 @@ so nothing is rounded through a float on the way to you.
 
 ### `book_snapshots` — full order book, periodically
 
+<Note>
+  **Rolling out.** `book_snapshots` is being rebuilt and opens for export soon. Until then, rebuild
+  any book you need from `book_events` (below), which
+  is live and carries the same depth, change by change.
+</Note>
+
 One row per price level per book state. Rows that share `market_ticker` and `snapshot_ts_ms` form
 one complete book.
 
@@ -84,14 +90,15 @@ a NO ask.
 ### `book_events` — every book message, with capture lineage
 
 One row per price level of every order-book message Kalshi sent: the `snapshot` that opens a
-subscription and each `delta` after it. Replay `delta` rows in order onto the latest `snapshot` to
-rebuild the book at any moment.
+subscription and each `delta` after it. Every market arrives from two capture replicas: rebuild a
+book from one session at a time, as described in
+[Replicas and sessions](#replicas-and-sessions).
 
 | Column | Type | Meaning |
 | --- | --- | --- |
 | `order_domain` | string | Capture source, `kalshi_ws_orderbook` |
 | `journal_index` | int64 | Position of the message in Bravado's capture journal; rows from one message share it |
-| `session_id` | string | Capture session that received the message |
+| `session_id` | string | Capture session that received the message. The prefix `r0-` or `r1-` names the replica |
 | `event_type` | string | `snapshot` or `delta` |
 | `sid` | int64 | Kalshi subscription id |
 | `seq` | int64 | Kalshi sequence number within the subscription |
@@ -106,6 +113,33 @@ rebuild the book at any moment.
 | `hh` | string | Partition hour, `00`–`23` (UTC) |
 
 A `snapshot` row with a null `side` records a book that had no resting orders at that moment.
+
+### Replicas and sessions
+
+In `book_events`, every Kalshi market is captured by two independent WebSocket replicas, so a
+dropped connection on one side does not cost you data. Both are delivered in `book_events`, and each row says which one it
+came from in `session_id`: the prefix `r0-` or `r1-` names the replica, and the rest names one
+connection. Each session carries the complete feed on its own, so rebuild a book from one session at
+a time and do not combine sessions: applying more than one would count changes twice.
+
+To rebuild a market's book:
+
+1. Pick one `session_id` for the market and keep only that session's rows.
+2. Start from a `snapshot` event of that session. All snapshot rows that share a `journal_index`
+   form one full book: replace the book with them. A session's first snapshot can sit in an earlier
+   hour or day, so read back to it.
+3. Apply `delta` rows in `journal_index` order: add `size_or_delta_text` to the size at
+   (`side`, `price_text`), and remove the level when it reaches zero or below.
+4. A later snapshot in the same session replaces the book in full.
+5. Sessions can overlap for a short time. Stay on your chosen session until its last row, then move
+   to the newest session (of either replica) and start again from that session's first snapshot.
+
+Prices and sizes are exact decimal strings; keep them as decimals, not floats.
+
+### Weekly venue closure
+
+Kalshi closes every Thursday 08:00–10:00 UTC (03:00–05:00 US Eastern). Those hours are thin, not
+missing: books barely change while the venue is closed, and the hourly files for them are smaller.
 
 <Tip>
   `GET /bulk/catalog` returns these schemas, coverage and sample details as JSON, so a pipeline can

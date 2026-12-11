@@ -101,7 +101,7 @@ Connect with a **Market Data credential** (`stream.read`) from an organisation o
 Live snapshots are not historical replay. For the past:
 
 - **REST history** — wallet trades, PnL and venue-sourced price/volume series, described in [historical data](/api/market-data/historical-data).
-- **Captured Kalshi books** — point-in-time Kalshi order-book depth over the `/market-data/v1` REST family; see [captured Kalshi books](/api/market-data/kalshi-history).
+- **Captured Kalshi books**: Kalshi order-book depth as hourly Parquet files; see the [bulk export](/kalshi/bulk-export).
 - **Source-verified on-chain history** — position and settlement events over a time range, in [on-chain events](/api/market-data/onchain-events#historical-rest).
 - **Custom delivery** — Parquet extracts, OHLCV, open-interest series and catalog integration, scoped per dataset with the team.
 

@@ -66,7 +66,7 @@ Price history returns `history` entries with `t` (Unix seconds) and `p` (price).
 
 ## Captured Kalshi books
 
-[Captured Kalshi order-book history](/api/market-data/kalshi-history) is served through the authenticated `/market-data/v1` REST family with a Kalshi data grant. It is organised into content-addressed generations, with every gap disclosed rather than interpolated — discover generation coverage before you query.
+Captured Kalshi order-book depth is delivered as hourly Parquet files through the [bulk export](/kalshi/bulk-export), with a Kalshi data grant. `GET /market-data/v1/bulk/catalog` lists coverage by day before you scope a range.
 
 ## Historical L2, bulk and custom datasets
 
@@ -85,8 +85,8 @@ Use the venue's market/event API for live discovery and metadata, start API acce
 ## Related
 
 <CardGroup cols={2}>
-  <Card title="Captured Kalshi books" icon="clock-rotate-left" href="/api/market-data/kalshi-history">
-    Point-in-time Kalshi depth over the stored-history family.
+  <Card title="Captured Kalshi books" icon="clock-rotate-left" href="/kalshi/bulk-export">
+    Kalshi order-book depth as hourly Parquet files.
   </Card>
   <Card title="On-chain events history" icon="boxes" href="/api/market-data/onchain-events#historical-rest">
     Source-verified position and settlement events over a range.

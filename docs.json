@@ -79,7 +79,6 @@
           {
             "group": "Historical data",
             "pages": [
-              "kalshi/historical-depth",
               "kalshi/bulk-export"
             ]
           },
@@ -349,7 +348,7 @@
     },
     {
       "source": "/api/market-data/kalshi-history",
-      "destination": "/kalshi/historical-depth"
+      "destination": "/kalshi/bulk-export"
     },
     {
       "source": "/markets/polymarket/uma-resolution",
