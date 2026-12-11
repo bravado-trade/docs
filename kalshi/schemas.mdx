@@ -48,14 +48,22 @@ replaces the previous one. See [Streaming](/kalshi/streaming) for connecting and
 | `venue` | string | `kalshi` |
 | `channel` | string | `book` |
 | `asset` | string | Kalshi market ticker |
-| `seq` | number | Sequence number for this market's frames, increasing |
+| `seq` | number | Orders this market's frames within a snapshot cycle: `1` on each `snapshot`, then up by 1 with each `delta`. A new `snapshot` starts again at `1`, which is also your signal to replace the book you hold |
 | `ts` | number | When Bravado sent the frame, Unix milliseconds |
 | `upstreamTs` | number \| null | Kalshi's own timestamp for the update when Kalshi publishes one, otherwise `null` |
 | `bids` | array | YES bids: `[price, size]` exact decimal strings, highest price first |
 | `asks` | array | YES asks: each NO bid at `p` becomes an ask at `1 − p`, same size, lowest price first |
+| `quote` | object | The update's clocks, verbatim: `sourceWallUtc`, `venueTs`, `sendingTsMsRaw`, `sendingTsMsReason` (each a string or `null`) |
+| `last_applied_source_wall_utc` | string | When Bravado's market-data gateway received the update it applied, ISO 8601 UTC |
+| `last_applied_venue_ts` | string \| null | Kalshi's own timestamp on that update when the message carries one, otherwise `null` |
+| `last_applied_sending_ts_ms_raw` | string | Optional. The send clock on Kalshi's message envelope, Unix milliseconds as exact text |
+| `last_applied_sending_ts_ms_reason` | string | Optional. Why the send clock has its value, or why it is absent |
 
-`status` frames carry `state` (`live` or `degraded`), `since` and an optional `reason` in place of
-`bids` and `asks`.
+The clocks are kept separate on purpose: a send clock is not a receive time, so read
+`last_applied_source_wall_utc` for how fresh the book is.
+
+`status` frames carry `type`, `venue`, `channel`, `asset`, `ts`, `state` (`live` or `degraded`),
+`since` and an optional `reason`, and no book, `seq` or clock fields.
 
 ## Trades
 
