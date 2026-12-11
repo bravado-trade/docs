@@ -90,7 +90,7 @@ a NO ask.
 ### `book_events` — every book message, with capture lineage
 
 One row per price level of every order-book message Kalshi sent: the `snapshot` that opens a
-subscription and each `delta` after it. Every market arrives from two capture replicas: rebuild a
+subscription and each `delta` after it. From 2026-11-22 every market arrives from two capture replicas: rebuild a
 book from one session at a time, as described in
 [Replicas and sessions](#replicas-and-sessions).
 
@@ -98,7 +98,7 @@ book from one session at a time, as described in
 | --- | --- | --- |
 | `order_domain` | string | Capture source, `kalshi_ws_orderbook` |
 | `journal_index` | int64 | Position of the message in Bravado's capture journal; rows from one message share it |
-| `session_id` | string | Capture session that received the message. The prefix `r0-` or `r1-` names the replica |
+| `session_id` | string | Capture session that received the message. The prefix `r0-` or `r1-` names the replica; older hours use `SHARD-` (see below) |
 | `event_type` | string | `snapshot` or `delta` |
 | `sid` | int64 | Kalshi subscription id |
 | `seq` | int64 | Kalshi sequence number within the subscription |
@@ -114,13 +114,31 @@ book from one session at a time, as described in
 
 A `snapshot` row with a null `side` records a book that had no resting orders at that moment.
 
+#### Older hours: three additional columns
+
+The hours from 2026-10-28 23:00 to 2026-10-30 20:00 UTC and from 2026-11-02 19:00 to
+2026-11-21 23:00 UTC come from our earlier capture, and their rows have a `session_id` that begins
+`SHARD-`. Their hourly files carry every column above plus three more:
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `price` | decimal(18,6) | The same price as `price_text`, as a decimal. Null where `price_text` is null |
+| `read_wall_ns` | int64 | When Bravado read the message, Unix nanoseconds (UTC) |
+| `shard_id` | string | The capture shard that read the message, for example `SHARD-000001` |
+
+A whole-hour download delivers all of them. A per-ticker slice (`?ticker=`) delivers the 15 columns
+in the table above for every hour, so a slice has the same schema across the whole range.
+
 ### Replicas and sessions
 
-In `book_events`, every Kalshi market is captured by two independent WebSocket replicas, so a
+From 2026-11-22, every Kalshi market in `book_events` is captured by two independent WebSocket replicas, so a
 dropped connection on one side does not cost you data. Both are delivered in `book_events`, and each row says which one it
 came from in `session_id`: the prefix `r0-` or `r1-` names the replica, and the rest names one
 connection. Each session carries the complete feed on its own, so rebuild a book from one session at
 a time and do not combine sessions: applying more than one would count changes twice.
+
+Hours before 2026-11-22 come from a single capture: `session_id` begins `SHARD-` (or has no prefix
+in a few early pilot hours), and a market's sessions follow one another. The same steps apply.
 
 To rebuild a market's book:
 

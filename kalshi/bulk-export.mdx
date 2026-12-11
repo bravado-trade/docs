@@ -91,8 +91,10 @@ range requests and stay valid until `presign_expires_at`; request the manifest a
 | `book_snapshots` | **Rolling out** | Full Kalshi order book for every market, taken periodically | One row per price level per book state |
 
 Both are L2 depth, partitioned by `dt` and `hh`: one object per UTC hour, covering every market.
-`book_events` carries every market from two capture replicas; rebuild a book from one session at a
-time, as described in [Replicas and sessions](/kalshi/schemas#replicas-and-sessions).
+From 2026-11-22, `book_events` carries every market from two capture replicas; rebuild a book from
+one session at a time, as described in [Replicas and sessions](/kalshi/schemas#replicas-and-sessions).
+Older hours come from our earlier capture, and most hours from 2026-10-28 to 2026-11-21 carry three
+additional columns, listed in [Older hours](/kalshi/schemas#older-hours-three-additional-columns).
 While `book_snapshots` rolls out, `/bulk/estimate` and `/bulk/book_snapshots` answer
 `409 DATASET_ROLLING_OUT`, which names what is available now and costs nothing.
 
