@@ -36,8 +36,8 @@ organisation (`enabledDataVenues` includes `kalshi`). See [Authentication](/kals
 <Steps>
   <Step title="Browse">
     `GET /bulk/catalog` describes every dataset: field schemas, coverage by day, partitioning and
-    whether a sample is ready. `GET /bulk/datasets` lists what you can export, its price per GiB and
-    the limits that apply to your organisation.
+    whether a sample is ready. `GET /bulk/datasets` lists what you can export, its price and the
+    limits that apply to your organisation.
   </Step>
   <Step title="Estimate the cost">
     `GET /bulk/estimate` scopes a dataset to a day range and returns the bytes and credits a manifest
@@ -97,12 +97,18 @@ with Arrow, Polars, pandas, DuckDB or Spark.
 ## Pricing
 
 Bulk export is metered **by bytes delivered**, on top of the 1-credit-per-call base, under a daily
-byte cap:
+byte cap, at your plan's price per GB:
 
-| Dataset | Status | Price |
+| Plan | Price | In credits |
 | --- | --- | --- |
-| `book_events` | **Live** | 250 credits / GiB |
-| `book_snapshots` | **Rolling out** | 250 credits / GiB |
+| Build | **\$10 / GB** | 12,500 credits / GB |
+| Accelerate | **\$8 / GB** | 26,667 credits / GB |
+| Scale | **\$5 / GB** | 16,667 credits / GB |
+| Enterprise | Custom | Custom |
+
+Historic order-book depth is available on **Build and above**, at the same price for both datasets:
+`book_events` (Live) and `book_snapshots` (Rolling out). A GB is 10<sup>9</sup> bytes, and delivery
+is billed in whole GB, rounded up. Plan details are on the [pricing page](https://bravadotrade.com/pricing).
 
 The estimate step returns the figure for your scope before you download, so a bulk export never
 costs more than you approved. See [API Credits](/api-credits) and [Limits](/kalshi/limits).

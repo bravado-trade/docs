@@ -17,7 +17,7 @@ window) and the organisation's **credit ceiling** (total spend).
 | **1 credit / call** | A standard Data API read costs one credit, regardless of how many records it returns. |
 | **Rate bucket** | Each key has an `analytics` rate bucket. Exceed it and the request is throttled — `429`, respect `Retry-After`. |
 | **Credit ceiling** | Calls draw against the organisation's included allowance. When it is exhausted the request is refused with **`402`** until the allowance resets or you upgrade. |
-| **Byte-metered bulk** | [Bulk Parquet exports](/kalshi/bulk-export) add a per-byte charge on delivery, priced by dataset class. |
+| **Byte-metered bulk** | [Bulk Parquet exports](/kalshi/bulk-export) add a per-GB charge on delivery, priced by plan. |
 
 ## Credit cost by product
 
@@ -39,15 +39,21 @@ window) and the organisation's **credit ceiling** (total spend).
   metered separately, by bytes scanned.
 </Note>
 
-## Bulk export: per byte
+## Bulk export: per GB
 
-A standard read is one credit. A [bulk Parquet export](/kalshi/bulk-export) can return gigabytes, so
-it is priced per byte on delivery, by dataset:
+A standard read is one credit. A [bulk Parquet export](/kalshi/bulk-export) of Kalshi historic
+order-book depth can return gigabytes, so it is priced per GB on delivery, by plan:
 
-| Dataset | Status | Price |
+| Plan | Price | In credits |
 | --- | --- | --- |
-| Kalshi `book_events` (L2 depth) | Live | **250 credits / GiB** |
-| Kalshi `book_snapshots` (L2 depth) | Rolling out | **250 credits / GiB** |
+| Build | **\$10 / GB** | 12,500 credits / GB |
+| Accelerate | **\$8 / GB** | 26,667 credits / GB |
+| Scale | **\$5 / GB** | 16,667 credits / GB |
+| Enterprise | Custom | Custom |
+
+Historic order-book depth is available on **Build and above**, at the same price for both datasets:
+`book_events` (Live) and `book_snapshots` (Rolling out). A GB is 10<sup>9</sup> bytes, and delivery
+is billed in whole GB, rounded up. Plan details are on the [pricing page](https://bravadotrade.com/pricing).
 
 Discovery, estimates and samples are free of byte charges (1 credit each). The **estimate step
 returns the exact cost for your scope before you download**, so a bulk export never exceeds what you

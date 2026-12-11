@@ -20,12 +20,18 @@ Oversized responses return `413` — narrow the window or page down. On a native
 
 Requests are metered against your key's **`analytics` rate bucket** and a **credit ceiling** (a `402`
 when exhausted). Each API call costs **1 credit**; the [bulk export](/kalshi/bulk-export) adds a
-**per-byte** charge on delivery:
+**per-GB** charge on delivery, by plan:
 
-| Dataset | Status | Price |
+| Plan | Price | In credits |
 | --- | --- | --- |
-| `book_events` (L2 depth) | **Live** | 250 credits / GiB |
-| `book_snapshots` (L2 depth) | **Rolling out** | 250 credits / GiB |
+| Build | **\$10 / GB** | 12,500 credits / GB |
+| Accelerate | **\$8 / GB** | 26,667 credits / GB |
+| Scale | **\$5 / GB** | 16,667 credits / GB |
+| Enterprise | Custom | Custom |
+
+Historic order-book depth is available on **Build and above**, at the same price for both datasets:
+`book_events` (Live) and `book_snapshots` (Rolling out). A GB is 10<sup>9</sup> bytes, and delivery
+is billed in whole GB, rounded up. Plan details are on the [pricing page](https://bravadotrade.com/pricing).
 
 Discovery, estimates and samples are free (1 credit each, no bytes). The estimate step returns the
 exact cost for your scope before you download, so a bulk export never exceeds what you approved. See
