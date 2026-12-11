@@ -11,16 +11,51 @@ the opposing side, never a separately observed quote.
 
 ## Order book
 
-Returned by `GET …/native/markets/{ticker}/orderbook` and the WebSocket order-book channel.
+The REST read and the WebSocket feed each return the book in their own shape.
+
+### REST: `GET …/native/markets/{ticker}/orderbook`
+
+The body is Kalshi's native `orderbook_fp` document, passed through byte for byte.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `ticker` | string | Kalshi market ticker |
-| `yes` | array | YES bid ladder: `[price_decimal, size_contracts]` entries, best first |
-| `no` | array | NO bid ladder: `[price_decimal, size_contracts]` entries, best first |
-| `observed_at` | string | UTC capture time, nanosecond precision |
+| `orderbook_fp.yes_dollars` | array | YES bid ladder: `[price, size]` pairs, price in dollars and size in contracts, both exact decimal strings |
+| `orderbook_fp.no_dollars` | array | NO bid ladder, same shape |
 
-Prices are dollar decimals in `[0, 1]`; an ask on YES equals `1 − (NO best bid)`.
+Prices are dollar decimals in `[0, 1]`; an ask on YES equals `1 − (NO best bid)`. The market is the
+`{ticker}` in the path, and `X-Bravado-Native-Request-Sha256` binds the response to that ticker and
+`depth`. Query parameters: `depth` (`0`, the default, for the full book, or `1`–`100`) and
+`fresh=true` to fetch a new observation instead of a cached one.
+
+Provenance travels in the response headers:
+
+| Header | Meaning |
+| --- | --- |
+| `x-bravado-observed-at` | When Bravado observed this book: RFC 3339 UTC, up to nanosecond precision |
+| `x-bravado-observation-sha256` | SHA-256 (hex) of the response body |
+| `x-bravado-cache` | `hit`, `miss` or `refresh` |
+| `x-bravado-max-age-ms` | `30000`: the oldest observation a response may carry |
+| `x-bravado-source` | `kalshi-public-rest` |
+
+### WebSocket: the `book` channel on `/stream/kalshi/partner`
+
+Every `snapshot` and `delta` frame carries **both complete sides** of the book, so each frame
+replaces the previous one. See [Streaming](/kalshi/streaming) for connecting and resuming.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `type` | string | `snapshot`, `delta` or `status` |
+| `venue` | string | `kalshi` |
+| `channel` | string | `book` |
+| `asset` | string | Kalshi market ticker |
+| `seq` | number | Sequence number for this market's frames, increasing |
+| `ts` | number | When Bravado sent the frame, Unix milliseconds |
+| `upstreamTs` | number \| null | Kalshi's own timestamp for the update when Kalshi publishes one, otherwise `null` |
+| `bids` | array | YES bids: `[price, size]` exact decimal strings, highest price first |
+| `asks` | array | YES asks: each NO bid at `p` becomes an ask at `1 − p`, same size, lowest price first |
+
+`status` frames carry `state` (`live` or `degraded`), `since` and an optional `reason` in place of
+`bids` and `asks`.
 
 ## Trades
 
