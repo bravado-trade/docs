@@ -16,7 +16,7 @@ and MCP Server; live feeds need a paid plan.
 | --- | --- | --- | --- |
 | [**Wallet analytics**](/products/data-api) | Trader PnL, positions, cost basis, trade history, leaderboards and tax statements, reconstructed from on-chain settlement | `/trader-analytics` | Data API, `analytics.read` |
 | [**Live data**](/products/market-data) | Order books, trades and lifecycle streamed over WebSocket, normalized and enriched | `wss://…/stream/{venue}/partner` | Market Data, `stream.read` |
-| [**Historical data**](/kalshi/historical-depth) | Point-in-time order-book depth and change streams, plus bounded Parquet bulk exports | `/market-data/v1`, `/market-data/v1/bulk` | Data API, `analytics.read` (+ `historic_depth.read` for export) |
+| [**Historical data**](/kalshi/historical-depth) | Kalshi order-book history as Parquet bulk exports | `/market-data/v1/bulk` | Data API, `analytics.read` (+ `historic_depth.read` for export) |
 | [**UMA resolution**](/products/uma-api) | Proposals, disputes and final outcomes from UMA's Optimistic Oracle — history and live stream | `/uma`, `/uma/history`, `wss://…/uma/ws` | Data API (REST) / Market Data (stream) |
 | [**MCP Server**](/products/mcp-server) | OAuth analytics and read-only SQL tools for Claude and other MCP clients | `https://mcp.bravadotrade.com` | OAuth connection |
 

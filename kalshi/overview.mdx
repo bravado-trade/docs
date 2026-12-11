@@ -8,7 +8,7 @@ icon: "/logo/kalshi-icon.jpg"
 Kalshi is a US event exchange regulated by the CFTC as a designated contract market. Contracts
 settle at \$1 if the event happens and \$0 if it does not, so a live price reads as an implied
 probability. On Bravado, Kalshi is a **data venue**: order books, public trades, native candles,
-computed liquidity, and point-in-time **historical order-book depth**, over REST and WebSocket.
+computed liquidity over REST and WebSocket, and **historical order-book depth** as Parquet.
 
 <Note>
   **Licensed for redistribution.** Bravado's Kalshi market data is served under a redistribution
@@ -24,8 +24,7 @@ computed liquidity, and point-in-time **historical order-book depth**, over REST
     a live order-book, trades and lifecycle feed over WebSocket.
   </Card>
   <Card title="Historical order-book depth" icon="clock-rotate-left" href="/kalshi/historical-depth">
-    Point-in-time books and every change in between, over content-addressed generations. Query a
-    range for backtests and audits, or pull a bounded Parquet export in bulk.
+    Book messages and periodic full books as Parquet through bulk export, for backtests and audits.
   </Card>
   <Card title="Liquidity" icon="layer-group" href="/kalshi/liquidity">
     Exact-decimal spread and depth computed from a native order-book observation.
@@ -87,7 +86,6 @@ surfaces run under the Data API.
 | Live feed (WebSocket) + discovery | `wss://partner-api.bravadotrade.com` | [Streaming](/kalshi/streaming) |
 | Native REST pass-through | `…/market-data/v1/native` | [Live data](/kalshi/live-data) |
 | Computed liquidity | `…/market-data/v1/computed` | [Liquidity](/kalshi/liquidity) |
-| Historical order-book depth | `…/market-data/v1` | [Historical depth](/kalshi/historical-depth) |
 | Bulk Parquet export | `…/market-data/v1/bulk` | [Bulk export](/kalshi/bulk-export) |
 
 ## Start here

@@ -38,9 +38,8 @@ These use the **Data API credential** (`analytics.read` + Kalshi grant). Page th
 
 ## Gaps are disclosed, never filled
 
-`GET /coverage` names every interval **and** every gap in a generation. When you query a window that
-spans a gap, you get an explicit `422 STORED_WINDOW_UNUSABLE` or a `409 TIME_OUTSIDE_OBSERVED_COVERAGE`
-— never an interpolated book and never a silent zero. What you read is what was captured.
+`GET /coverage` names every interval **and** every gap in a generation, and the
+[bulk catalogue](/kalshi/bulk-export) publishes coverage by day. What you read is what was captured.
 
 ## Example
 
@@ -57,7 +56,7 @@ curl -s "https://partner-api.bravadotrade.com/market-data/v1/coverage?generation
 
 <CardGroup cols={2}>
   <Card title="Historical depth" icon="clock-rotate-left" href="/kalshi/historical-depth">
-    Read books and the change stream within a generation.
+    Order-book history as Parquet, through bulk export.
   </Card>
   <Card title="Streaming" icon="wifi" href="/kalshi/streaming">
     The live cohort and how to connect.

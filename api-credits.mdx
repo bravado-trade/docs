@@ -44,10 +44,10 @@ window) and the organisation's **credit ceiling** (total spend).
 A standard read is one credit. A [bulk Parquet export](/kalshi/bulk-export) can return gigabytes, so
 it is priced per byte on delivery, by dataset:
 
-| Dataset | Price |
-| --- | --- |
-| Kalshi `book_snapshots` (L2 depth) | **250 credits / GiB** |
-| Kalshi `book_events` (L2 depth) | **250 credits / GiB** |
+| Dataset | Status | Price |
+| --- | --- | --- |
+| Kalshi `book_events` (L2 depth) | Live | **250 credits / GiB** |
+| Kalshi `book_snapshots` (L2 depth) | Rolling out | **250 credits / GiB** |
 
 Discovery, estimates and samples are free of byte charges (1 credit each). The **estimate step
 returns the exact cost for your scope before you download**, so a bulk export never exceeds what you

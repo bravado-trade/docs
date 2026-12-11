@@ -99,6 +99,8 @@ so nothing is rounded through a float on the way to you.
 
 ### `book_snapshots` — full order book, periodically
 
+**Status: Rolling out.**
+
 One row per price level per book state. Rows that share `market_ticker` and `snapshot_ts_ms` form
 one complete book.
 
@@ -117,6 +119,8 @@ A YES ask is `1 − price_text` of the best NO bid (`level_rank = 0`, `side = no
 a NO ask.
 
 ### `book_events` — every book message, with capture lineage
+
+**Status: Live.**
 
 One row per price level of every order-book message Kalshi sent: the `snapshot` that opens a
 subscription and each `delta` after it. Replay `delta` rows in order onto the latest `snapshot` to

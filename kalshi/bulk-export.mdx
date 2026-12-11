@@ -70,7 +70,7 @@ organisation (`enabledDataVenues` includes `kalshi`). See [Authentication](/kals
 | --- | --- | --- |
 | `from` | `/bulk/{dataset}`, `/bulk/estimate` | **Required.** First UTC day, inclusive, `YYYY-MM-DD` |
 | `to` | `/bulk/{dataset}`, `/bulk/estimate` | **Required.** Last UTC day, inclusive, `YYYY-MM-DD` |
-| `dataset` | `/bulk/estimate` | **Required.** `book_snapshots` or `book_events` |
+| `dataset` | `/bulk/estimate` | **Required.** `book_events` (Live) or `book_snapshots` (Rolling out) |
 | `ticker` | `/bulk/{dataset}`, `/bulk/estimate` | Optional. One market ticker. On `/bulk/{dataset}` it requests a single-market slice: the first call answers `202` with `retry_after_seconds`, and repeating the same request returns the manifest once the slice is cut |
 | `tickers` | `/bulk/estimate` | Optional. Up to 50 market tickers, comma-separated |
 
@@ -85,10 +85,10 @@ range requests and stay valid until `presign_expires_at`; request the manifest a
 
 ## Datasets
 
-| Dataset | Contents | Granularity |
-| --- | --- | --- |
-| `book_snapshots` | Full Kalshi order book for every market, taken periodically | One row per price level per book state |
-| `book_events` | Every order-book message (`snapshot` and `delta`) with capture lineage | One row per price level per message |
+| Dataset | Status | Contents | Granularity |
+| --- | --- | --- | --- |
+| `book_events` | **Live** | Every order-book message (`snapshot` and `delta`) with capture lineage | One row per price level per message |
+| `book_snapshots` | **Rolling out** | Full Kalshi order book for every market, taken periodically | One row per price level per book state |
 
 Both are L2 depth, partitioned by `dt` and `hh`: one object per UTC hour, covering every market.
 Columns are in [Schemas](/kalshi/schemas). Files are standard `PAR1` columnar objects — read them
@@ -99,10 +99,10 @@ with Arrow, Polars, pandas, DuckDB or Spark.
 Bulk export is metered **by bytes delivered**, on top of the 1-credit-per-call base, under a daily
 byte cap:
 
-| Dataset | Price |
-| --- | --- |
-| `book_snapshots` | 250 credits / GiB |
-| `book_events` | 250 credits / GiB |
+| Dataset | Status | Price |
+| --- | --- | --- |
+| `book_events` | **Live** | 250 credits / GiB |
+| `book_snapshots` | **Rolling out** | 250 credits / GiB |
 
 The estimate step returns the figure for your scope before you download, so a bulk export never
 costs more than you approved. See [API Credits](/api-credits) and [Limits](/kalshi/limits).
@@ -117,7 +117,7 @@ download resume where it left off.
 
 <CardGroup cols={2}>
   <Card title="Schemas" icon="table" href="/kalshi/schemas">
-    Column-by-column definitions for `book_snapshots` and `book_events`.
+    Column-by-column definitions for `book_events` and `book_snapshots`.
   </Card>
   <Card title="Coverage" icon="map" href="/kalshi/coverage">
     Which days and markets are captured, before you scope a range.

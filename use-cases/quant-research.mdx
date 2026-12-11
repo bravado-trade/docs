@@ -19,7 +19,7 @@ than filling them**, so a backtest is never silently fed interpolated data.
 | Wallet PnL series | `GET /trader-analytics/traders/{address}/pnl` |
 | Trader discovery | `GET /trader-analytics/leaderboard` |
 | Forward order-book observations | [Market Data](/products/market-data) order-book sockets |
-| Point-in-time historical depth | [Kalshi historical depth](/api/market-data/kalshi-history) under `/market-data/v1` |
+| Historical order-book depth | [Kalshi historical depth](/kalshi/historical-depth) as Parquet under `/market-data/v1/bulk` |
 | Funding / basis / OI history | [Perps data](/products/perps-data) `/perps/*` |
 
 For Predict.fun, insert `/predict` after `/trader-analytics`. Sign every request with
@@ -28,8 +28,8 @@ For Predict.fun, insert `/predict` after `/trader-analytics`. Sign every request
 <Note>
   Scope these for what they are. `…/positions` describes current and closed holdings — it is not an
   arbitrary-timestamp reconstruction API. `…/trades` is **wallet-scoped** activity, not an unrestricted
-  global tape. For market-state replay, use the historical-depth surface, which is generation-scoped and
-  bounded.
+  global tape. For Kalshi order-book replay, use
+  [historical depth](/kalshi/historical-depth), delivered as Parquet.
 </Note>
 
 ## Historical datasets
