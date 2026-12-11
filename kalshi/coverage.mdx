@@ -1,16 +1,16 @@
 ---
-title: "Coverage & generations"
+title: "Coverage"
 sidebarTitle: "Coverage"
-description: "Discover exactly which Kalshi markets and time ranges Bravado serves — the live cohort and the historical generations — with every gap disclosed before you query."
+description: "See which Kalshi markets Bravado streams live, and which days of order-book history the bulk export holds, before you build on a market or a range."
 icon: "map"
 ---
 
 Bravado tells you what it serves before you ask for it. Two questions, two surfaces: which markets
-are **live** right now, and which markets and time ranges exist in **history**.
+are **live** right now, and which days of **history** are ready to export.
 
 ## Live cohort
 
-The live feed covers a bounded, changing set of markets — not every open Kalshi market.
+The live feed covers a bounded, changing set of markets.
 
 ```text
 GET /stream/kalshi/partner/coverage
@@ -21,36 +21,34 @@ Returns the served `scope`, the `ready` / `pending` / `retired` ticker lists, co
 replaced, not revived. Pair it with `GET /stream/capabilities` (is your organisation `entitled`?) and
 `GET /stream/health` (is the feed healthy?). See [Streaming](/kalshi/streaming).
 
-## Historical generations
+## Historical coverage
 
-History is organised into **generations** — immutable, content-addressed capture runs. Coverage is
-always read relative to a generation, so a range you query is a range that was actually observed.
+Order-book history is delivered as Parquet through [Bulk export](/kalshi/bulk-export), and its
+catalogue publishes coverage **by day** for each dataset:
 
-| Method & path | Returns |
+| Dataset | Status |
 | --- | --- |
-| `GET /market-data/v1/capabilities` | Dataset operations and limits |
-| `GET /market-data/v1/generations` | Generation index — `limit` (1–100), `after` (cursor), `instrument` |
-| `GET /market-data/v1/coverage` | Intervals, gaps and quality for one `generation` |
-| `GET /market-data/v1/instruments` | Tickers in a `generation` — `limit` (1–200), `after` |
+| `book_events` | **Live** |
+| `book_snapshots` | **Rolling out** |
 
-These use the **Data API credential** (`analytics.read` + Kalshi grant). Page the index by following
-`next_after`; an empty `next_after` means you have reached the end.
-
-## Gaps are disclosed, never filled
-
-`GET /coverage` names every interval **and** every gap in a generation, and the
-[bulk catalogue](/kalshi/bulk-export) publishes coverage by day. What you read is what was captured.
+`GET /market-data/v1/bulk/catalog` returns each dataset's field schema, the days it covers, its
+partitioning and whether a sample is ready. Scope your range from those days, then confirm bytes and
+credits with `GET /market-data/v1/bulk/estimate` before you export. What you download is what was
+captured: files hold the venue's exact decimal text, with no interpolation.
 
 ## Example
 
 ```bash
-# List generations for one instrument, then read its coverage
-curl -s "https://partner-api.bravadotrade.com/market-data/v1/generations?instrument=KXBTCD-25DEC3117-T95000&limit=10" \
+# Read the catalogue, then estimate one day of book_events
+curl -s "https://partner-api.bravadotrade.com/market-data/v1/bulk/catalog" \
   -H "X-BRAVADO-API-KEY: $KEY" -H "X-BRAVADO-TIMESTAMP: $TS" -H "X-BRAVADO-SIGNATURE: $SIG"
 
-curl -s "https://partner-api.bravadotrade.com/market-data/v1/coverage?generation=g_01JABC..." \
+curl -s "https://partner-api.bravadotrade.com/market-data/v1/bulk/estimate?dataset=book_events&from=2026-12-10&to=2026-12-10" \
   -H "X-BRAVADO-API-KEY: $KEY" -H "X-BRAVADO-TIMESTAMP: $TS" -H "X-BRAVADO-SIGNATURE: $SIG"
 ```
+
+These use the **Data API credential** (`analytics.read`) with the Kalshi data grant. See
+[Authentication](/kalshi/authentication).
 
 ## Related
 
