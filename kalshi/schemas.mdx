@@ -1,7 +1,7 @@
 ---
 title: "Schemas"
 sidebarTitle: "Schemas"
-description: "Field definitions for Kalshi order books, trades and candles over REST and WebSocket, and for the Parquet bulk-export datasets."
+description: "Field definitions for Kalshi order books, trades and candles over REST and WebSocket, and for the book_snapshots and book_events Parquet datasets."
 icon: "table"
 ---
 
@@ -11,8 +11,7 @@ the opposing side, never a separately observed quote.
 
 ## Order book
 
-Returned by `GET …/native/markets/{ticker}/orderbook`, the WebSocket order-book channel, and the
-historical [books](/kalshi/historical-depth) endpoints.
+Returned by `GET …/native/markets/{ticker}/orderbook` and the WebSocket order-book channel.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
@@ -20,7 +19,6 @@ historical [books](/kalshi/historical-depth) endpoints.
 | `yes` | array | YES bid ladder: `[price_decimal, size_contracts]` entries, best first |
 | `no` | array | NO bid ladder: `[price_decimal, size_contracts]` entries, best first |
 | `observed_at` | string | UTC capture time, nanosecond precision |
-| `as_of` | string | For historical reads, the exact observation used (≤ requested `at`) |
 
 Prices are dollar decimals in `[0, 1]`; an ask on YES equals `1 − (NO best bid)`.
 
@@ -57,32 +55,59 @@ See [Liquidity](/kalshi/liquidity) for the full computed response (spread, mid, 
 ## Parquet bulk datasets
 
 The [bulk export](/kalshi/bulk-export) delivers standard `PAR1` columnar files — read them with Arrow,
-Polars, pandas, DuckDB or Spark.
+Polars, pandas, DuckDB or Spark. Each object holds **one UTC hour for every market**, laid out as
+`dt=YYYY-MM-DD/hh=HH/part-00000.parquet`.
 
-### `book_l2` — L2 order-book depth
+Both datasets are **L2, market-by-price** depth, the way Kalshi publishes its book: each row is a
+price level on the YES or NO bid ladder. Prices and sizes keep the venue's **exact decimal text**,
+so nothing is rounded through a float on the way to you.
 
-| Column | Type | Meaning |
-| --- | --- | --- |
-| `instrument` | string | Kalshi market ticker |
-| `observed_at` | timestamp (ns, UTC) | Capture time of the state |
-| `side` | string | `yes` or `no` |
-| `price` | decimal | Price level, exact |
-| `size` | decimal | Contracts resting at the level |
-| `sequence` | int64 | Monotonic change ordinal within the generation |
-| `generation` | string | Content-addressed capture run |
+### `book_snapshots` — full order book, periodically
 
-### `tape_l3` — L3 order-level tape
+One row per price level per book state. Rows that share `market_ticker` and `snapshot_ts_ms` form
+one complete book.
 
 | Column | Type | Meaning |
 | --- | --- | --- |
-| `instrument` | string | Kalshi market ticker |
-| `observed_at` | timestamp (ns, UTC) | Capture time of the event |
-| `event` | string | Order-level event type, where available |
-| `price` | decimal | Price, exact |
-| `size` | decimal | Contracts |
-| `sequence` | int64 | Monotonic ordinal |
+| `market_ticker` | string | Kalshi market ticker |
+| `snapshot_ts_ms` | int64 | Book timestamp, Unix milliseconds (UTC) |
+| `side` | string | `yes` or `no` — the bid ladder this level belongs to |
+| `price_text` | string | Bid price in dollars, exact decimal (for example `0.9600`), on that side's own scale |
+| `size_text` | string | Contracts resting at the level, exact decimal |
+| `level_rank` | int32 | Position on the ladder, **0-based: `0` is the best (highest) bid** on that side |
+| `dt` | string | Partition day, `YYYY-MM-DD` (UTC) |
+| `hh` | string | Partition hour, `00`–`23` (UTC) |
 
-<Note>
-  Field availability depends on what the venue exposes. L3 order-level detail is served where Kalshi
-  provides it; see [Limits & redistribution](/kalshi/limits) for the per-dataset notes.
-</Note>
+A YES ask is `1 − price_text` of the best NO bid (`level_rank = 0`, `side = no`), and the reverse for
+a NO ask.
+
+### `book_events` — every book message, with capture lineage
+
+One row per price level of every order-book message Kalshi sent: the `snapshot` that opens a
+subscription and each `delta` after it. Replay `delta` rows in order onto the latest `snapshot` to
+rebuild the book at any moment.
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `order_domain` | string | Capture source, `kalshi_ws_orderbook` |
+| `journal_index` | int64 | Position of the message in Bravado's capture journal; rows from one message share it |
+| `session_id` | string | Capture session that received the message |
+| `event_type` | string | `snapshot` or `delta` |
+| `sid` | int64 | Kalshi subscription id |
+| `seq` | int64 | Kalshi sequence number within the subscription |
+| `market_ticker` | string | Kalshi market ticker |
+| `market_id` | string | Kalshi market id (UUID) |
+| `clock` | int64 | Kalshi's per-market ordering clock |
+| `side` | string | `yes` or `no` — the bid ladder the row applies to |
+| `price_text` | string | Price level in dollars, exact decimal |
+| `size_or_delta_text` | string | On `snapshot`: contracts at the level. On `delta`: the signed change in contracts (for example `-10.00`). Exact decimal |
+| `ts_ms` | int64 | Event time reported by Kalshi, Unix milliseconds (UTC) |
+| `dt` | string | Partition day, `YYYY-MM-DD` (UTC) |
+| `hh` | string | Partition hour, `00`–`23` (UTC) |
+
+A `snapshot` row with a null `side` records a book that had no resting orders at that moment.
+
+<Tip>
+  `GET /bulk/catalog` returns these schemas, coverage and sample details as JSON, so a pipeline can
+  check its expectations against the live catalogue. See [Bulk export](/kalshi/bulk-export).
+</Tip>
