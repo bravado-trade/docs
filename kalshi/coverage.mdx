@@ -23,6 +23,12 @@ replaced, not revived. Pair it with `GET /stream/capabilities` (is your organisa
 
 ## Historical generations
 
+<Note>
+  **Kalshi REST history: Rolling out.** Kalshi order-book history is available today as a bulk Parquet export
+  (`book_events`). REST history, which rebuilds books and change streams by generation, is rolling out. This page
+  will show when it is live, and the date its data starts.
+</Note>
+
 History is organised into **generations** — immutable, content-addressed capture runs. Coverage is
 always read relative to a generation, so a range you query is a range that was actually observed.
 

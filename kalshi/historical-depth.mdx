@@ -11,6 +11,12 @@ verifiable capture runs — and every query returns exactly what was observed, w
 rather than interpolated.
 
 <Note>
+  **Kalshi REST history: Rolling out.** Kalshi order-book history is available today as a bulk Parquet export
+  (`book_events`). REST history, which rebuilds books and change streams by generation, is rolling out. This page
+  will show when it is live, and the date its data starts.
+</Note>
+
+<Note>
   This is the **query** surface for historical depth: point reads and bounded range reads over REST.
   For pulling large ranges as files, use [Bulk export](/kalshi/bulk-export). For the live book, use
   [Streaming](/kalshi/streaming). Same credential for all three.
